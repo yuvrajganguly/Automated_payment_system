@@ -131,8 +131,6 @@ class PersonViewModel @Inject constructor(
     var uploadingPhoto by mutableStateOf(false)
         private set
 
-    init { if (personId != 0L) load() }
-
     /* ── Aadhaar / PAN cards ────────────────────────────────────────────── */
 
     /** Documents on file, newest first — only the cards are shown here. */
@@ -171,6 +169,12 @@ class PersonViewModel @Inject constructor(
             uploadingKyc = null
         }
     }
+
+    // After every property load() touches. Kotlin runs initialisers and init
+    // blocks top to bottom, so an init above `docs` called loadDocs() while
+    // the `docs` state was still null — the rider page crashed the app on
+    // opening (2026-11-29).
+    init { if (personId != 0L) load() }
 
     /** Camera or gallery → the rider's profile picture. */
     fun setPhoto(uri: Uri) {
