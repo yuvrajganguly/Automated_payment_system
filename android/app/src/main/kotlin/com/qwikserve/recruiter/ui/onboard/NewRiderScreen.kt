@@ -75,7 +75,7 @@ import javax.inject.Inject
  * Onboard a rider. Company, name and the company's rider id are the must-
  * haves; hub, phone, Aadhaar / PAN, bank and a referrer are optional and
  * all editable later. The referrer is any rider already in the roster —
- * the referral bonus (₹1,000 in two instalments) is the server's business.
+ * the referral bonus (₹250 a qualifying week, four weeks) is the server's business.
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
@@ -402,7 +402,7 @@ fun NewRiderScreen(onBack: () -> Unit, onSaved: (Long, String) -> Unit, vm: NewR
                 Kicker("Referred by")
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "An existing rider who brought this one in. Once the new rider has worked four weeks the referrer gets ₹1,000 — two ₹500 instalments with their payouts.",
+                    "An existing rider who brought this one in. The referrer gets ₹250 for every week the new rider earns ₹4,000 or more, for any four such weeks — up to ₹1,000, with the referrer's payouts.",
                     style = MaterialTheme.typography.bodySmall, color = Qwik.N700,
                 )
                 Spacer(Modifier.height(8.dp))

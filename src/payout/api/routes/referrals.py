@@ -1,4 +1,4 @@
-"""Rider referrals — who brought whom in, and the ₹1,000 bonus that follows.
+"""Rider referrals — who brought whom in, and the ₹250-a-week bonus that follows.
 
 Recruiters record a referral while onboarding (``POST /riders`` with
 ``referred_by_person_id``) or here afterwards; everyone can read them. The
@@ -17,7 +17,8 @@ from payout.domain.referrals import (
     BONUS_PAISE,
     INSTALLMENT_PAISE,
     INSTALLMENTS,
-    QUALIFY_DAYS,
+    WEEK_MIN_EARNING_PAISE,
+    WEEKS,
     ReferralError,
     create_referral,
     get_referral,
@@ -37,15 +38,17 @@ class ReferralIn(BaseModel):
 @router.get("/rules")
 def rules(_: dict = Depends(get_current_user)) -> dict:
     return {
-        "qualify_days": QUALIFY_DAYS,
+        "weeks": WEEKS,
+        "week_min_earning": WEEK_MIN_EARNING_PAISE,
         "bonus": BONUS_PAISE,
         "installments": INSTALLMENTS,
         "installment_amount": INSTALLMENT_PAISE,
         "text": (
-            f"When the new rider has worked {QUALIFY_DAYS} days (still active, at least one "
-            f"payout), the referrer gets ₹{BONUS_PAISE // 100:,} in {INSTALLMENTS} instalments "
-            f"of ₹{INSTALLMENT_PAISE // 100:,}: the first in the payout processed after the "
-            "month is reached, the second in the next."
+            f"The referrer gets ₹{INSTALLMENT_PAISE // 100:,} for each week (Monday–Sunday) in "
+            f"which the new rider earns at least ₹{WEEK_MIN_EARNING_PAISE // 100:,}, for any "
+            f"{WEEKS} such weeks — up to ₹{BONUS_PAISE // 100:,}. A short week just waits for "
+            "the next. Each is paid in the referrer's next payout — or the next one they appear "
+            "in, if they miss a week."
         ),
     }
 

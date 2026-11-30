@@ -141,6 +141,7 @@ MONEY_KEYS = frozenset(
         "referral_bonus",
         "bonus",
         "installment_amount",
+        "week_min_earning",
         "rent_expected",
         "rent_collected",
         "rent_missed",

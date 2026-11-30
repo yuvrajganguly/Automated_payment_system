@@ -164,7 +164,7 @@ def _pay_sheet(wb, rows):
             r.ifsc or "",
             getattr(r, "mob_no", None) or "",
             "",
-            "",
+            getattr(r, "referral_note", "") or "",
         ]
         for col, v in enumerate(vals, 1):
             cell = ws.cell(row=i, column=col, value=v)
@@ -205,6 +205,7 @@ DUES_HEADERS = [
     "Account No",
     "IFSC",
     "Mobile No",
+    "Notes",
 ]
 DUES_NUM = [9, 10, 11, 12, 13, 14]  # money only (Orders=8 excluded)
 DUES_SUM = [8, 9, 10, 11, 12, 13, 14]
@@ -242,10 +243,11 @@ def _dues_sheet(wb, rows):
             r.account_no or "",
             r.ifsc or "",
             getattr(r, "mob_no", None) or "",
+            getattr(r, "referral_note", "") or "",
         ]
         for col, v in enumerate(vals, 1):
             ws.cell(row=i, column=col, value=v).alignment = Alignment(
-                horizontal="left" if col in (3, 15, 16) else "center", vertical="center"
+                horizontal="left" if col in (3, 15, 16, 18) else "center", vertical="center"
             )
         _style_row(ws, i, len(DUES_HEADERS), fill=DUES_FILL)
         _set_num(ws, i, DUES_NUM)

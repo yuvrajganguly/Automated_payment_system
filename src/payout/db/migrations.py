@@ -1233,6 +1233,14 @@ def _0044_zomato_fe_reports(conn: Any) -> None:
     )
 
 
+def _0045_referral_weeks(conn: Any) -> None:
+    """Referrals pay ₹250 a week for each of the new rider's first four weeks
+    with ₹4,000+ earned (domain/referrals.py). ``weeks_paid`` records which;
+    referrals already part-paid under the old 2 × ₹500 rule keep NULL and
+    finish under it."""
+    add_column(conn, "referrals", "weeks_paid", "TEXT")
+
+
 MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0001_baseline", _baseline),
     ("0002_reset_token_attempts", _0002_reset_token_attempts),
@@ -1281,6 +1289,7 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0042_cycle_reporting_adjustments", _0042_cycle_reporting_adjustments),
     ("0043_cod_partial_payments", _0043_cod_partial_payments),
     ("0044_zomato_fe_reports", _0044_zomato_fe_reports),
+    ("0045_referral_weeks", _0045_referral_weeks),
 ]
 
 _TRACKING_DDL = (

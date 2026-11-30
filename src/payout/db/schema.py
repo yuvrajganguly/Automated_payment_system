@@ -362,8 +362,11 @@ CREATE TABLE IF NOT EXISTS referrals (
     qualified_on         TEXT,                        -- date the 4 weeks were reached
     installments_paid    INTEGER NOT NULL DEFAULT 0,  -- 0..2
     last_paid_cycle_end  TEXT,
-    status               TEXT NOT NULL DEFAULT 'open', -- open | paying | paid | void
-    note                 TEXT
+    status               TEXT NOT NULL DEFAULT 'open', -- open | paying | paid | closed | void
+    note                 TEXT,
+    -- Weeks (1-4) already paid under the ₹250-a-week rule, e.g. "1,2,4".
+    -- NULL = a referral that started paying under the old 2 × ₹500 rule.
+    weeks_paid           TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals (referrer_person_id, status);
 

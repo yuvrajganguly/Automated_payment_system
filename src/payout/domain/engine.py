@@ -99,6 +99,8 @@ class RiderResult:
     orders: float | None = None
     # Referral instalments credited to this rider in this cycle (paise).
     referral_bonus: float = 0.0
+    # Which referred rider(s) the bonus is for — the payout sheet's Notes.
+    referral_note: str = ""
 
 
 @dataclass
@@ -924,8 +926,8 @@ def process_cycle(
                 rent, rent_days = 0.0, 0
                 ev_id, model = _ev_for(conn, pid)
 
-            # Referral bonuses due to this rider (₹500 instalments once the
-            # rider they referred has worked four weeks) are credited now so
+            # Referral bonuses due to this rider (₹250 for each of the referred
+            # rider's first four weeks with ₹4,000+ earned) are credited now so
             # they ride out with this cycle's release.
             bonuses = pay_installments(
                 conn,
@@ -936,6 +938,15 @@ def process_cycle(
                 created_by=created_by,
             )
             referral_bonus = sum(b["amount"] for b in bonuses)
+            referral_note = "; ".join(
+                f"Referral ₹{b['amount'] / 100:,.0f} ({b['installment']}/4) for {b['new_name']}"
+                + (
+                    f", ₹{b['earned'] / 100:,.0f} in week of {b['week_start']}"
+                    if b.get("week_start")
+                    else ""
+                )
+                for b in bonuses
+            )
             if bonuses:
                 result.referral_bonuses.extend(
                     {**b, "person_id": pid, "rider_id": rec.rider_id, "name": person["name"]}
@@ -1327,6 +1338,7 @@ def process_cycle(
                 mob_no=rec.mob_no or person.get("mob_no"),
                 orders=getattr(rec, "orders", None),
                 referral_bonus=referral_bonus,
+                referral_note=referral_note,
             )
             (result.pay_rows if s.released > 0 else result.dues_rows).append(rr)
 

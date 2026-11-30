@@ -1,5 +1,8 @@
-"""Referrals: ₹1,000 to the referrer in two ₹500 instalments once the new
-rider has worked four weeks — paid by the engine, shown in the preview."""
+"""Referrals: ₹250 to the referrer for each week the new rider earns ₹4,000+,
+for any four such weeks (up to ₹1,000) — paid by the engine, shown in the
+preview, noted on the referrer's payout row. A short week just waits for the
+next; a referrer missing from a payout is paid at the next one they are in.
+Referrals part-paid under the old 2 × ₹500 rule finish under it."""
 
 from __future__ import annotations
 
@@ -97,61 +100,116 @@ def test_referral_recorded_and_visible(db, client):
     )
     assert r.status_code == 400
     rules = client.get("/api/referrals/rules", headers=rec).json()
-    assert rules["bonus"] == 1000.0 and rules["installment_amount"] == 500.0
-    assert rules["qualify_days"] == 28 and rules["installments"] == 2
+    assert rules["bonus"] == 1000.0 and rules["installment_amount"] == 250.0
+    assert rules["weeks"] == 4 and rules["week_min_earning"] == 4000.0
 
 
-def test_bonus_paid_in_two_installments_after_four_weeks(db, client):
+def _bonuses(r, arjun):
+    return [(b["installment"], b["amount"]) for b in r.referral_bonuses if b["person_id"] == arjun]
+
+
+def test_250_for_any_four_weeks_with_4000_earned(db, client):
+    """Bikash joins Monday 1 June; weeks run Monday to Sunday from then."""
     rec, arjun, bikash = _setup(db, client)
-    both = lambda pay: _file([("A1", pay), ("B1", pay)])  # noqa: E731
+    pay = lambda a, b: _file([("A1", a), ("B1", b)])  # noqa: E731
+    wk = lambda d: (date(2026, 6, d), date(2026, 6, d + 6))  # noqa: E731
 
-    # Week 1 (1–7 June): Bikash's first payout. Too early — no bonus.
-    r = process_cycle("Kaptan", date(2026, 6, 1), date(2026, 6, 7), both(1000), commit=True)
-    assert r.referral_bonuses == []
-    a = next(x for x in r.pay_rows if x.person_id == arjun)
-    assert a.referral_bonus == 0 and a.released == 100000
-
-    # Cycle ending 28 June: 4 weeks not yet complete (needs 29 June). Still nothing.
-    r = process_cycle("Kaptan", date(2026, 6, 22), date(2026, 6, 28), both(1000), commit=True)
-    assert r.referral_bonuses == []
-
-    # Cycle ending 5 July: the month is reached → instalment 1 of 2 for Arjun.
-    # A dry run shows it and writes nothing.
-    r = process_cycle("Kaptan", date(2026, 6, 29), date(2026, 7, 5), both(1000), commit=False)
-    assert [(b["name"], b["installment"], b["amount"]) for b in r.referral_bonuses] == [
-        ("Arjun Das", 1, 50000)
-    ]
+    # Week of 1 June: only ₹3,000. Nothing paid — and nothing revoked.
+    r = process_cycle("Kaptan", *wk(1), pay(1000, 3000), commit=True)
+    assert _bonuses(r, arjun) == []
+    # Week of 8 June: ₹4,500 (his row is written after Arjun's, so it is paid
+    # at Arjun's next payout). A dry run shows it and writes nothing.
+    process_cycle("Kaptan", *wk(8), pay(1000, 4500), commit=True)
+    r = process_cycle("Kaptan", *wk(15), pay(1000, 4000), commit=False)
+    assert _bonuses(r, arjun) == [(1, 25000)]
     assert db.execute("SELECT installments_paid FROM referrals").fetchone()[0] == 0
-    r = process_cycle("Kaptan", date(2026, 6, 29), date(2026, 7, 5), both(1000), commit=True)
+    r = process_cycle("Kaptan", *wk(15), pay(1000, 4000), commit=True)
     a = next(x for x in r.pay_rows if x.person_id == arjun)
-    assert a.referral_bonus == 50000 and a.released == 150000
+    assert a.referral_bonus == 25000 and a.released == 125000
+    assert "for Bikash Roy" in a.referral_note
     ref = client.get(f"/api/referrals?person_id={bikash}", headers=rec).json()[0]
-    assert ref["installments_paid"] == 1 and ref["status"] == "paying"
-    assert ref["qualified_on"] == "2026-06-29" and ref["last_paid_cycle_end"] == "2026-07-05"
-    # Re-running the same cycle (force) never pays the instalment twice.
-    r = process_cycle(
-        "Kaptan", date(2026, 6, 29), date(2026, 7, 5), both(1000), commit=True, force=True
-    )
-    assert r.referral_bonuses == []
+    assert ref["status"] == "paying" and ref["weeks_paid"] == "2"
 
-    # Next payout: instalment 2 of 2, then done.
-    r = process_cycle("Kaptan", date(2026, 7, 6), date(2026, 7, 12), both(1000), commit=True)
-    a = next(x for x in r.pay_rows if x.person_id == arjun)
-    assert a.referral_bonus == 50000 and a.released == 150000
+    # Two short weeks, then two more good ones: weeks 3 (15 Jun), 6 and 7 pay.
+    process_cycle("Kaptan", *wk(22), pay(1000, 100), commit=True)
+    process_cycle("Kaptan", date(2026, 6, 29), date(2026, 7, 5), pay(1000, 100), commit=True)
+    process_cycle("Kaptan", date(2026, 7, 6), date(2026, 7, 12), pay(1000, 5000), commit=True)
+    process_cycle("Kaptan", date(2026, 7, 13), date(2026, 7, 19), pay(1000, 5000), commit=True)
+    r = process_cycle("Kaptan", date(2026, 7, 20), date(2026, 7, 26), pay(1000, 5000), commit=True)
     ref = client.get(f"/api/referrals?person_id={bikash}", headers=rec).json()[0]
-    assert ref["installments_paid"] == 2 and ref["status"] == "paid"
-    r = process_cycle("Kaptan", date(2026, 7, 13), date(2026, 7, 19), both(1000), commit=True)
-    assert r.referral_bonuses == []
-    assert _balance(db, arjun) == 0
+    assert ref["installments_paid"] == 4 and ref["status"] == "paid"
+    assert ref["weeks_paid"] == "2,3,6,7"
+    # A fifth good week never pays.
+    r = process_cycle("Kaptan", date(2026, 7, 27), date(2026, 8, 2), pay(1000, 5000), commit=True)
+    assert _bonuses(r, arjun) == []
     adj = db.execute(
-        "SELECT remarks FROM transactions WHERE person_id=? AND event_type='ADJUSTMENT' "
+        "SELECT remarks, amount FROM transactions WHERE person_id=? AND event_type='ADJUSTMENT' "
         "ORDER BY id",
         (arjun,),
     ).fetchall()
-    assert [x["remarks"] for x in adj] == [
-        "Referral bonus 1/2 — Bikash Roy completed four weeks",
-        "Referral bonus 2/2 — Bikash Roy completed four weeks",
-    ]
+    assert [x["amount"] for x in adj] == [25000] * 4
+    assert adj[0]["remarks"] == (
+        "Referral bonus 1/4 — for Bikash Roy, who earned ₹4,500 in the week of 8 Jun"
+    )
+
+
+def test_an_absent_referrer_is_paid_at_the_next_payout_they_are_in(db, client):
+    rec, arjun, bikash = _setup(db, client)
+    only_b = lambda b: _file([("B1", b)])  # noqa: E731
+    # Bikash has two good weeks; Arjun is in neither payout.
+    process_cycle("Kaptan", date(2026, 6, 1), date(2026, 6, 7), only_b(4000), commit=True)
+    process_cycle("Kaptan", date(2026, 6, 8), date(2026, 6, 14), only_b(4200), commit=True)
+    assert db.execute("SELECT installments_paid FROM referrals").fetchone()[0] == 0
+    # Arjun comes back: both weeks at once.
+    r = process_cycle(
+        "Kaptan", date(2026, 6, 15), date(2026, 6, 21), _file([("A1", 1000)]), commit=True
+    )
+    assert _bonuses(r, arjun) == [(1, 25000), (2, 25000)]
+    a = next(x for x in r.pay_rows if x.person_id == arjun)
+    assert a.referral_bonus == 50000 and a.referral_note.count("Bikash Roy") == 2
+
+
+def test_the_payout_sheet_notes_who_the_referral_is_for(db, client):
+    from openpyxl import load_workbook
+
+    from payout import output
+
+    rec, arjun, bikash = _setup(db, client)
+    process_cycle("Kaptan", date(2026, 6, 1), date(2026, 6, 7), _file([("B1", 4000)]), commit=True)
+    r = process_cycle(
+        "Kaptan", date(2026, 6, 8), date(2026, 6, 14), _file([("A1", 1000)]), commit=False
+    )
+    ws = load_workbook(output.build_output(r, db))["PAY"]
+    head = [c.value for c in ws[1]]
+    row = next(row for row in ws.iter_rows(min_row=2, values_only=True) if row[1] == "A1")
+    assert "Bikash Roy" in row[head.index("Notes")]
+
+
+def test_a_longer_cycle_counts_by_its_days_in_each_week(db, client):
+    from payout.domain.referrals import week_earnings
+
+    rec, arjun, bikash = _setup(db, client)
+    # A two-week cycle paying ₹10,000 puts ₹5,000 in each week.
+    process_cycle(
+        "Kaptan", date(2026, 6, 1), date(2026, 6, 14), _file([("B1", 10000)]), commit=True
+    )
+    assert week_earnings(db, bikash, date(2026, 6, 1), date(2026, 6, 7)) == 500000
+    assert week_earnings(db, bikash, date(2026, 6, 8), date(2026, 6, 14)) == 500000
+
+
+def test_a_referral_part_paid_under_the_old_rule_finishes_under_it(db, client):
+    rec, arjun, bikash = _setup(db, client)
+    db.execute(
+        "UPDATE referrals SET weeks_paid=NULL, installments_paid=1, status='paying', "
+        "qualified_on='2026-06-29', last_paid_cycle_end='2026-07-05'"
+    )
+    db.commit()
+    r = process_cycle(
+        "Kaptan", date(2026, 7, 6), date(2026, 7, 12), _file([("A1", 1000)]), commit=True
+    )
+    assert _bonuses(r, arjun) == [(2, 50000)]
+    ref = client.get(f"/api/referrals?person_id={bikash}", headers=rec).json()[0]
+    assert ref["status"] == "paid"
 
 
 def test_no_bonus_when_the_new_rider_left_or_never_got_paid(db, client):
