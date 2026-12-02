@@ -10,6 +10,8 @@ see where an onboarding actually happened. It is null for everything done
 from the web console. Where the recruiter *was* over a day is a different
 question with a different answer: ``GET /app/locations``.
 GET /api/activity/actions  action codes → labels
+GET /api/activity/feed     the console's bell: riders and EVs added, newest first
+POST /api/activity/feed/seen  mark the bell read up to an id
 """
 
 from __future__ import annotations
@@ -17,9 +19,9 @@ from __future__ import annotations
 import contextlib
 import json
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 
-from payout.api.auth import get_current_user
+from payout.api.auth import get_current_user, require_admin
 from payout.db import get_connection
 from payout.domain.activity import ACTIONS
 
@@ -123,6 +125,60 @@ def activity_people(user: dict = Depends(get_current_user)) -> list[dict]:
                 (user["email"],),
             ).fetchall()
     return [dict(r) for r in rows]
+
+
+# What rings the bell: something new joined the roster or the fleet.
+FEED_ACTIONS = ("rider.create", "rider.link", "ev.create", "ev.assign")
+
+
+@router.get("/feed")
+def activity_feed(
+    limit: int = Query(30, ge=1, le=100),
+    user: dict = Depends(require_admin),
+) -> dict:
+    """Riders and EVs added, newest first, with how many are unread for the
+    caller. Admins and creators only — it is the office's view of the field."""
+    marks = ",".join("?" * len(FEED_ACTIONS))
+    with get_connection() as conn:
+        seen = conn.execute(
+            "SELECT COALESCE(seen_activity_id, 0) FROM users WHERE email=?", (user["email"],)
+        ).fetchone()
+        seen_id = int(seen[0]) if seen else 0
+        rows = conn.execute(
+            "SELECT a.id, a.at, a.email, a.role, a.action, a.entity_type, a.entity_id, "
+            "       a.entity_label, a.person_id, a.details, a.lat, a.lng, a.accuracy_m, "
+            "       COALESCE(u.display_name, a.email) AS who "
+            f"FROM activity_log a LEFT JOIN users u ON u.email = a.email "  # noqa: S608
+            f"WHERE a.action IN ({marks}) ORDER BY a.id DESC LIMIT ?",
+            (*FEED_ACTIONS, limit),
+        ).fetchall()
+        unread = conn.execute(
+            f"SELECT COUNT(*) FROM activity_log WHERE action IN ({marks}) AND id > ?",  # noqa: S608
+            (*FEED_ACTIONS, seen_id),
+        ).fetchone()[0]
+    items = []
+    for r in rows:
+        d = _row(r)
+        d["who"] = r["who"]
+        d["unread"] = int(r["id"]) > seen_id
+        items.append(d)
+    return {"items": items, "unread": int(unread), "seen_id": seen_id}
+
+
+@router.post("/feed/seen")
+def activity_feed_seen(
+    up_to: int = Body(..., embed=True, ge=0),
+    user: dict = Depends(require_admin),
+) -> dict:
+    """Mark the bell read up to ``up_to``. Never moves backwards."""
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE users SET seen_activity_id=? "
+            "WHERE email=? AND COALESCE(seen_activity_id, 0) < ?",
+            (up_to, user["email"], up_to),
+        )
+        conn.commit()
+    return {"seen_id": up_to}
 
 
 @router.get("/actions")

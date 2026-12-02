@@ -117,8 +117,17 @@ fun DocumentLink(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth(),
                         loading = { Text("Loading…", color = Qwik.N700) },
-                        // A PDF uploaded on the web will not draw here; it is still on file.
-                        error = { Text("Can't show this file here — open it on the web.", color = Qwik.N700) },
+                        // Say why: a PDF uploaded on the web will not draw here,
+                        // and a network or permission failure should not look
+                        // like "there is no photo".
+                        error = { st ->
+                            Text(
+                                "Can't show this file here (" +
+                                    (st.result.throwable.message ?: "unknown error").take(120) +
+                                    "). It is on file — open it on the web.",
+                                color = Qwik.N700,
+                            )
+                        },
                     )
                 }
             }

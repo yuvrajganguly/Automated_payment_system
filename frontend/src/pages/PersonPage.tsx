@@ -207,6 +207,8 @@ export function PersonPage() {
         </div>
       )}
 
+      <PersonDocuments personId={person.person_id} />
+
       {seesMoney && <PersonCod personId={person.person_id} canPay={isAdmin} />}
 
       <Section title={`EV History (${person.ev_history?.length ?? 0})`}>
@@ -871,6 +873,57 @@ function MoneyRequestCard({ personId }: { personId: number }) {
         )}
       </form>
     </div>
+  )
+}
+
+interface DocRow {
+  id: number
+  doc_type: string
+  filename: string
+  content_type: string | null
+  uploaded_by: string | null
+  uploaded_at: string | null
+}
+
+const DOC_LABEL: Record<string, string> = {
+  aadhaar: 'Aadhaar', pan: 'PAN', bank_proof: 'Passbook / cheque', driving_licence: 'Driving licence',
+  agreement: 'Agreement', other: 'Other',
+}
+
+/** Aadhaar, PAN, passbook and the rest, as links — newest of each kind first,
+ *  older uploads of the same kind under it. Opens in a new tab. */
+function PersonDocuments({ personId }: { personId: number }) {
+  const [docs, setDocs] = useState<DocRow[] | null>(null)
+  const load = () => {
+    api.get<DocRow[]>(`/persons/${personId}/documents`).then(setDocs).catch(() => setDocs([]))
+  }
+  useEffect(load, [personId])
+  useLiveReload(load, ['document', 'person'])
+  const shown = (docs ?? []).filter((d) => d.doc_type !== 'photo')
+  const order = ['aadhaar', 'pan', 'bank_proof', 'driving_licence', 'agreement', 'other']
+  const kinds = [...new Set(shown.map((d) => d.doc_type))].sort((a, b) => order.indexOf(a) - order.indexOf(b))
+  return (
+    <Section title={`Documents (${shown.length})`}>
+      {docs === null ? (
+        <p className="text-sm text-slate-500 px-3 py-2">Loading…</p>
+      ) : !shown.length ? (
+        <p className="text-sm text-slate-500 px-3 py-2">No Aadhaar, PAN or bank photo uploaded yet.</p>
+      ) : (
+        <ul className="text-sm divide-y divide-edge-soft/40">
+          {kinds.map((k) => shown.filter((d) => d.doc_type === k).map((d, i) => (
+            <li key={d.id} className="px-3 py-2 flex flex-wrap items-baseline gap-x-3">
+              <span className={'w-40 ' + (i ? 'text-slate-500' : 'font-medium')}>{i ? '' : (DOC_LABEL[k] ?? k)}</span>
+              <a href={`/api/documents/${d.id}/download`} target="_blank" rel="noreferrer" className="text-brand underline">
+                {i ? 'older copy' : 'Open'}
+              </a>
+              <span className="text-xs text-slate-500">
+                {d.uploaded_at?.slice(0, 16) ?? ''}{d.uploaded_by ? ` · ${d.uploaded_by}` : ''}
+              </span>
+            </li>
+          )))}
+        </ul>
+      )}
+    </Section>
   )
 }
 

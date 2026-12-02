@@ -573,3 +573,30 @@ def test_recruiter_uploads_aadhaar_and_pan_photos(db, client):
         assert r.status_code == 201, r.text
     docs = client.get(f"/api/persons/{pid}/documents", headers=h).json()
     assert {d["doc_type"] for d in docs} == {"aadhaar", "pan"}
+
+
+def test_the_bell_rings_for_riders_and_evs_added_in_the_field(db, client):
+    admin = _login(client, _ADMIN)
+    rec = _login(client, _RECRUITER)
+    before = client.get("/api/activity/feed", headers=admin).json()["unread"]
+    r = client.post("/api/riders", json={"company": "Jiffy", "name": "Bell Ringer"}, headers=rec)
+    pid = r.json()["person_id"]
+    client.post(
+        "/api/evs",
+        json={"ev_id": "KOLBELL1", "provider": "Blive", "model": "Standard", "person_id": pid},
+        headers=rec,
+    )
+    feed = client.get("/api/activity/feed", headers=admin).json()
+    assert feed["unread"] == before + 2  # the rider, and the EV (added and handed over in one)
+    assert {i["action"] for i in feed["items"][:2]} >= {"ev.create"}
+    assert feed["items"][-1]["unread"] in (True, False)
+    top = feed["items"][0]["id"]
+    assert (
+        client.post("/api/activity/feed/seen", json={"up_to": top}, headers=admin).status_code
+        == 200
+    )
+    assert client.get("/api/activity/feed", headers=admin).json()["unread"] == 0
+    # Never backwards, and recruiters don't get the office's bell.
+    client.post("/api/activity/feed/seen", json={"up_to": 0}, headers=admin)
+    assert client.get("/api/activity/feed", headers=admin).json()["unread"] == 0
+    assert client.get("/api/activity/feed", headers=rec).status_code == 403

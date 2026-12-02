@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, Fragment, useEffect, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useUrlString } from '../state/useUrlState'
 import { api } from '../api/client'
@@ -31,7 +31,7 @@ interface AuditRow {
   ip: string | null
 }
 
-type Tab = 'stats' | 'audit' | 'evmodels' | 'merge' | 'delete'
+type Tab = 'stats' | 'audit' | 'crashes' | 'evmodels' | 'merge' | 'delete'
 
 /** The two halves of this page, and who may see each.
  *
@@ -59,6 +59,7 @@ export function SystemPage() {
   const tabs = ([
     ['stats',    'Stats & Backup'],
     ['audit',    'Audit Log'],
+    ['crashes',  'App crashes'],
     ['evmodels', 'EV Models'],
     ['merge',    'Force Merge'],
     ['delete',   'Hard Delete'],
@@ -88,9 +89,56 @@ export function SystemPage() {
 
       {active === 'stats'    && <StatsTab canDownloadBackup={isCreator} />}
       {active === 'audit'    && <AuditTab />}
+      {active === 'crashes'  && <CrashesTab />}
       {active === 'evmodels' && <EvModelsTab />}
       {active === 'merge'    && <ForceMergeTab />}
       {active === 'delete'   && <HardDeleteTab />}
+    </div>
+  )
+}
+
+interface CrashRow {
+  id: number; at: string | null; version: string | null; device: string | null
+  android: string | null; kind: string; email: string | null; trail: string | null; detail: string | null
+}
+
+/** What the recruiter app sends when it crashes: version, phone, who was
+ *  signed in, the last screens they touched and the stack trace. */
+function CrashesTab() {
+  const { data, loading, error } = useApi<CrashRow[]>('/app/crashes?limit=100')
+  const [openId, setOpenId] = useState<number | null>(null)
+  if (loading && !data) return <Spinner />
+  if (!data) return <p className="text-red-400">Couldn't load crash reports{error ? `: ${error}` : '.'}</p>
+  if (!data.length) return <p className="text-slate-500 text-sm">No crash reports from the app.</p>
+  return (
+    <div className="panel overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="bg-slate-100 text-left text-xs">
+          <tr><th className="px-3 py-2">When</th><th className="px-3 py-2">Who</th><th className="px-3 py-2">App</th>
+            <th className="px-3 py-2">Phone</th><th className="px-3 py-2">What</th></tr>
+        </thead>
+        <tbody>
+          {data.map((c) => (
+            <Fragment key={c.id}>
+              <tr className="border-t cursor-pointer hover:bg-slate-50" onClick={() => setOpenId(openId === c.id ? null : c.id)}>
+                <td className="px-3 py-2 whitespace-nowrap">{c.at}</td>
+                <td className="px-3 py-2">{c.email ?? '—'}</td>
+                <td className="px-3 py-2">{c.version ?? '—'}</td>
+                <td className="px-3 py-2 text-xs">{c.device ?? '—'}{c.android ? ` · Android ${c.android}` : ''}</td>
+                <td className="px-3 py-2 text-xs">{c.kind} · {(c.detail ?? '').split('\n')[0].slice(0, 120)}</td>
+              </tr>
+              {openId === c.id && (
+                <tr className="border-t bg-slate-50">
+                  <td colSpan={5} className="px-3 py-2">
+                    {c.trail && <pre className="text-[11px] whitespace-pre-wrap mb-2 text-slate-500">{c.trail}</pre>}
+                    <pre className="text-[11px] whitespace-pre-wrap">{c.detail}</pre>
+                  </td>
+                </tr>
+              )}
+            </Fragment>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

@@ -24,6 +24,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +52,11 @@ class PhotoPicker(val takePhoto: () -> Unit, val chooseFromGallery: () -> Unit)
 @Composable
 fun rememberPhotoPicker(onPicked: (Uri) -> Unit): PhotoPicker {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<Uri?>(null) }
+    // Saveable, not plain remember: the camera app often rotates the screen or
+    // the phone reclaims our process while it is open, and a plain remember
+    // came back null — the photo was taken and then silently dropped, which
+    // is how "I can't add documents" looked from the field.
+    var pending by rememberSaveable { mutableStateOf<Uri?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         if (saved) pending?.let(onPicked)
     }

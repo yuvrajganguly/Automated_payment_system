@@ -3,6 +3,7 @@ import { useAuth } from '../auth/AuthContext'
 import { workspaceFor, workspaceUrl, workspacesFor } from './workspaces'
 import emblem from '../assets/qwikserve-emblem.png'
 import { useApi } from '../hooks/useApi'
+import { NotificationBell } from './NotificationBell'
 
 /** The command bar: brand mark · workspace switcher · ⌘K · identity.
  *  Fixed, glass, and the only chrome above the content. */
@@ -99,6 +100,7 @@ export function TopBar({ onOpenPalette }: { onOpenPalette: () => void }) {
             ⌘K
           </kbd>
         </button>
+        {isAdmin && <NotificationBell />}
         <div className="h-5 w-px bg-edge hidden sm:block" />
         <div className="hidden sm:flex items-center gap-2">
           <Link

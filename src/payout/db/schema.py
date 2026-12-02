@@ -532,7 +532,9 @@ CREATE TABLE IF NOT EXISTS users (
     -- accident. See migration 0035 and auth.heads_field.
     head_scope    TEXT NOT NULL DEFAULT 'zone',
     display_name  TEXT,                           -- what the console shows instead of the email
-    created_at    TEXT DEFAULT (datetime('now'))
+    created_at    TEXT DEFAULT (datetime('now')),
+    -- The web console's bell: the newest activity_log id this user has seen.
+    seen_activity_id INTEGER NOT NULL DEFAULT 0
 );
 
 -- ── recruiter_profiles ──────────────────────────────────────────────────────

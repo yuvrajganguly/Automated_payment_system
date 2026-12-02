@@ -1241,6 +1241,16 @@ def _0045_referral_weeks(conn: Any) -> None:
     add_column(conn, "referrals", "weeks_paid", "TEXT")
 
 
+def _0046_notification_bell(conn: Any) -> None:
+    """The console's bell (riders / EVs added): users.seen_activity_id is how
+    far each user has read, kept on the server so it follows them between
+    browsers. Starts at the current newest row, so nobody opens the console to
+    a bell full of the past."""
+    if add_column(conn, "users", "seen_activity_id", "INTEGER NOT NULL DEFAULT 0"):
+        top = conn.execute("SELECT COALESCE(MAX(id), 0) FROM activity_log").fetchone()[0]
+        conn.execute("UPDATE users SET seen_activity_id=?", (int(top or 0),))
+
+
 MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0001_baseline", _baseline),
     ("0002_reset_token_attempts", _0002_reset_token_attempts),
@@ -1290,6 +1300,7 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0043_cod_partial_payments", _0043_cod_partial_payments),
     ("0044_zomato_fe_reports", _0044_zomato_fe_reports),
     ("0045_referral_weeks", _0045_referral_weeks),
+    ("0046_notification_bell", _0046_notification_bell),
 ]
 
 _TRACKING_DDL = (
