@@ -325,6 +325,42 @@ def cmd_unbilled_days(args) -> None:
         conn.close()
 
 
+def cmd_retire_xc_pending(args) -> None:
+    """Move every parked cross-company rent shortfall into the rider's dues
+    (dry run unless --apply). --clear-only PID ... empties a person's parked
+    amount without charging it, for money the office already added by hand."""
+    from payout.db.connection import get_connection
+    from payout.domain.xc_retire import parked, retire
+
+    conn = get_connection()
+    try:
+        rows = parked(conn)
+        if not rows:
+            print("Nothing parked — the bucket is already empty.")
+            return
+        clear = set(args.clear_only or [])
+        total = 0
+        for r in rows:
+            how = "CLEAR (already charged)" if r["person_id"] in clear else "-> dues"
+            after = r["balance"] if r["person_id"] in clear else r["balance"] - r["amount"]
+            print(
+                f"#{r['person_id']:<6} {r['name'][:28]:<28} Rs.{r['amount'] / 100:>9,.2f}  "
+                f"{r['company'] or '-':<10} {r['cycle_end'] or '-':<10}  {how:<24}"
+                f" balance {r['balance'] / 100:,.2f} -> {after / 100:,.2f}"
+            )
+            if r["person_id"] not in clear:
+                total += r["amount"]
+        print(f"{len(rows)} rider(s); Rs.{total / 100:,.2f} would move into dues.")
+        if not args.apply:
+            print("Dry run. Take a pg_dump, then re-run with --apply.")
+            return
+        retire(conn, clear_only=clear, created_by=args.created_by)
+        conn.commit()
+        print("Done.")
+    finally:
+        conn.close()
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="payout-manage", description="Payout System - setup & import")
     sub = p.add_subparsers(dest="command")
@@ -354,6 +390,15 @@ def main() -> None:
         "--person", type=int, nargs="*", help="Only these person ids (default: everyone)"
     )
     pu.add_argument("--created-by", default="unbilled-days")
+    px = sub.add_parser(
+        "retire-xc-pending",
+        help="Move parked cross-company rent into dues (report; --apply writes)",
+    )
+    px.add_argument("--apply", action="store_true")
+    px.add_argument(
+        "--clear-only", type=int, nargs="*", help="Person ids already charged by hand: clear only"
+    )
+    px.add_argument("--created-by", default="retire-xc-pending")
     pp = sub.add_parser("set-password", help="Set or reset a user's password (prompts if omitted)")
     pp.add_argument("--email", required=True)
     pp.add_argument("--password", help="Omit to be prompted without echo")
@@ -371,6 +416,8 @@ def main() -> None:
         cmd_reset_cycles(args)
     elif args.command == "unbilled-days":
         cmd_unbilled_days(args)
+    elif args.command == "retire-xc-pending":
+        cmd_retire_xc_pending(args)
     elif args.command == "set-password":
         cmd_set_password(args)
     elif args.command == "users":

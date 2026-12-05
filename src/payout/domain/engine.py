@@ -977,20 +977,18 @@ def process_cycle(
                 )
             cod_amt_for_settle = holds.per_rider.get(rec.rider_id, 0.0)
             cod_carry = get_cod_arrears(conn, pid)[2]
-            # Cross-company pending rent gets folded into THIS cycle's rent.
+            # RETIRED 2026-12: the cross-company pending-rent bucket. A rent
+            # shortfall used to be parked in balances.pending_xc_rent, outside
+            # the rider's dues, for "another company's payout" to recover. No
+            # screen ever showed it, it only emptied when a later week's rent
+            # was charged to the same rider, and riders who left or returned
+            # their EV kept it for months — eleven of them, Rs.5,178, by Dec 2026.
+            # A shortfall now simply stays in dues, which every payout at every
+            # company already recovers. Anything still parked (a database the
+            # one-off `payout-manage retire-xc-pending` has not run on) moves
+            # into dues the first time the rider is paid.
             pending_xc_before, pending_xc_origin, pending_xc_cycle_end = _get_pending_xc(conn, pid)
-            # NEW-CYCLE COLLAPSE: if we're charging fresh rent for a strictly
-            # later cycle than the pending bucket's origin, the prior cycle is
-            # done with — whatever didn't get recovered cross-company over the
-            # past week collapses into general carryforward dues right now,
-            # then we proceed with this cycle's rent untainted.
-            if (
-                charge_here
-                and rent > 0
-                and pending_xc_before > 0
-                and pending_xc_cycle_end
-                and pending_xc_cycle_end < _iso(cycle_start)
-            ):
+            if pending_xc_before > 0:
                 new_bal_after_collapse = prev_bal - pending_xc_before
                 _txn(
                     conn,
@@ -1003,9 +1001,8 @@ def process_cycle(
                     amount=-pending_xc_before,
                     balance_after=new_bal_after_collapse,
                     remarks=(
-                        f"Prior cycle's pending rent ({pending_xc_origin}, "
-                        f"end {pending_xc_cycle_end}) collapsed to dues at "
-                        f"start of new cycle"
+                        f"Parked rent shortfall ({pending_xc_origin}, cycle ending "
+                        f"{pending_xc_cycle_end}) moved into dues"
                     ),
                     created_by=created_by,
                 )
@@ -1015,7 +1012,7 @@ def process_cycle(
                 pending_xc_before = 0.0
                 pending_xc_origin = None
                 pending_xc_cycle_end = None
-            effective_rent = rent + pending_xc_before
+            effective_rent = rent
             s = apply_settlement(
                 rec.payout,
                 effective_rent,
@@ -1189,85 +1186,8 @@ def process_cycle(
                     remarks="Net payout released to rider",
                     created_by=created_by,
                 )
-            # ── Cross-company rent re-routing ─────────────────────────────────
-            # Behavior:
-            #   * First-attempt path — fresh shortfall opens pending_xc.
-            #   * Subsequent attempts — recover what we can; KEEP the rest
-            #     alive (don't collapse to dues). The new-cycle collapse at the
-            #     top of the loop handles the "give up" case when a strictly
-            #     later cycle's rent arrives.
-            rent_short_this_cycle = max(0.0, effective_rent - s.rent_paid)
+            # A rent shortfall stays in dues (see the RETIRED note above).
             final_balance = s.new_balance
-            new_pending_xc = pending_xc_before
-            new_pending_origin = pending_xc_origin
-            new_pending_cycle_end = pending_xc_cycle_end
-
-            if rent_short_this_cycle > 0 and pending_xc_before == 0:
-                # First-attempt path — only if the person is at 2+ companies.
-                if _is_multi_company(conn, pid):
-                    final_balance += rent_short_this_cycle  # un-debit from general dues
-                    new_pending_xc = rent_short_this_cycle
-                    new_pending_origin = company
-                    new_pending_cycle_end = _iso(cycle_end)
-                    _txn(
-                        conn,
-                        person_id=pid,
-                        rider_id=rec.rider_id,
-                        company=company,
-                        cycle_start=cycle_start,
-                        cycle_end=cycle_end,
-                        event_type="XC_RENT_PENDING",
-                        amount=-rent_short_this_cycle,
-                        balance_after=final_balance,
-                        remarks=("Partial rent held for recovery at other company"),
-                        created_by=created_by,
-                    )
-            elif pending_xc_before > 0:
-                # Subsequent attempt within the same cycle window. Split the
-                # apply_settlement's rent_paid between current rent and the
-                # pending bucket (current paid first): anything beyond
-                # current rent goes against pending.
-                pending_paid = max(0.0, s.rent_paid - rent)
-                pending_remaining = max(0.0, pending_xc_before - pending_paid)
-                recovered_xc = pending_xc_before - pending_remaining
-                # apply_settlement treated pending as part of THIS cycle's
-                # rent; un-debit whatever's still unrecovered so it stays in
-                # the pending bucket rather than current_balance.
-                final_balance += pending_remaining
-                new_pending_xc = pending_remaining
-                new_pending_origin = pending_xc_origin if pending_remaining > 0 else None
-                new_pending_cycle_end = pending_xc_cycle_end if pending_remaining > 0 else None
-                if recovered_xc > 0:
-                    xc_id = conn.execute(
-                        "INSERT INTO transactions (person_id, rider_id, company, "
-                        "cycle_start, cycle_end, event_type, amount, "
-                        "balance_after, remarks, created_by) "
-                        "VALUES (?,?,?,?,?,'XC_RENT_RECOVERED',?,?,?,?)",
-                        (
-                            pid,
-                            rec.rider_id,
-                            company,
-                            _iso(cycle_start),
-                            _iso(cycle_end),
-                            recovered_xc,
-                            final_balance,
-                            "Pending cross-company rent recovered",
-                            created_by,
-                        ),
-                    ).lastrowid
-                    # Heal day-rows for the missed days this XC recovery
-                    # actually pays down.
-                    _ev_attribute_recovery(
-                        conn,
-                        person_id=pid,
-                        recovery_event_id=xc_id,
-                        amount=recovered_xc,
-                    )
-                # NOTE: no XC_RENT_TO_CARRY here anymore. The remainder stays
-                # alive in pending_xc_rent and gets another shot at the next
-                # company's run. Only the new-cycle collapse at the top of the
-                # loop (when a strictly later cycle's RENT arrives) finally
-                # writes it off to general carryforward dues.
 
             # DUES_CARRY records what carries into the next cycle. Amount is the
             # *change* in the balance this cycle (negative = more dues added).
@@ -1288,7 +1208,6 @@ def process_cycle(
                 )
 
             _set_balance(conn, pid, final_balance, cycle_end)
-            _set_pending_xc(conn, pid, new_pending_xc, new_pending_origin, new_pending_cycle_end)
             if not ad_hoc:
                 # last_seen drives dormancy. A surge day is not evidence that a
                 # rider who has otherwise stopped is still working, and marking
