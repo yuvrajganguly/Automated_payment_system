@@ -71,6 +71,9 @@ from payout.api.routes import (
     ledger as ledger_routes,
 )
 from payout.api.routes import (
+    notices as notices_routes,
+)
+from payout.api.routes import (
     payments as payments_routes,
 )
 from payout.api.routes import (
@@ -212,6 +215,7 @@ app.include_router(riders_routes.router, prefix="/api/riders", tags=["riders"])
 app.include_router(persons_routes.router, prefix="/api/persons", tags=["persons"])
 app.include_router(documents_routes.person_router, prefix="/api/persons", tags=["documents"])
 app.include_router(documents_routes.router, prefix="/api/documents", tags=["documents"])
+app.include_router(notices_routes.router, prefix="/api/notices", tags=["notices"])
 app.include_router(evs_routes.router, prefix="/api/evs", tags=["evs"])
 app.include_router(
     ledger_routes.router, prefix="/api/ledger", tags=["ledger"], dependencies=_NO_RECRUITER

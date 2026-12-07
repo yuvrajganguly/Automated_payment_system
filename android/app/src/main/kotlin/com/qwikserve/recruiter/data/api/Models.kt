@@ -741,3 +741,56 @@ data class ChangePasswordIn(
     @SerialName("current_password") val currentPassword: String,
     @SerialName("new_password") val newPassword: String,
 )
+
+/* ── Notices: rider gaps and rate cards ── */
+
+@Serializable
+data class NoticeFeed(
+    val gaps: List<NoticeGap> = emptyList(),
+    @SerialName("rate_cards") val rateCards: List<RateCard> = emptyList(),
+    val unread: Int = 0,
+    /** The caller's zone, lowercased; null for anyone who sees every zone. */
+    val zone: String? = null,
+)
+
+@Serializable
+data class NoticeGap(
+    val id: Long,
+    val company: String,
+    val hub: String? = null,
+    /** "North" / "South" / … or "All". */
+    val zone: String = "All",
+    @SerialName("riders_needed") val ridersNeeded: Int = 0,
+    val filled: Int = 0,
+    val remaining: Int = 0,
+    @SerialName("joining_bonus") val joiningBonus: Double? = null,
+    val note: String? = null,
+    @SerialName("closes_on") val closesOn: String? = null,
+    /** open | filled (the feed carries no closed or expired ones). */
+    val state: String = "open",
+    @SerialName("created_at") val createdAt: String? = null,
+    val unread: Boolean = false,
+)
+
+@Serializable
+data class RateCard(
+    val id: Long,
+    val company: String,
+    val hub: String? = null,
+    @SerialName("effective_from") val effectiveFrom: String? = null,
+    val lines: List<RateLine> = emptyList(),
+    val notes: String? = null,
+    @SerialName("has_file") val hasFile: Boolean = false,
+    @SerialName("file_type") val fileType: String? = null,
+    @SerialName("file_name") val fileName: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    val unread: Boolean = false,
+)
+
+@Serializable
+data class RateLine(
+    val label: String,
+    val amount: Double? = null,
+    val unit: String? = null,
+    val note: String? = null,
+)

@@ -54,6 +54,7 @@ export const WORKSPACES: Workspace[] = [
       { to: '/riders', label: 'Riders' },
       { to: '/active-riders', label: 'Active riders' },
       { to: '/inactive', label: 'Inactive' },
+      { to: '/notices', label: 'Gaps & rate cards', adminOnly: true },
       { to: '/requests', label: 'My Requests', recruiterOnly: true },
     ],
     extra: ['/persons'],

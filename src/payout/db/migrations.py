@@ -1251,6 +1251,19 @@ def _0046_notification_bell(conn: Any) -> None:
         conn.execute("UPDATE users SET seen_activity_id=?", (int(top or 0),))
 
 
+def _0047_notices(conn: Any) -> None:
+    """The app's Notices: rider gaps (vacancies) and rate cards, posted from the
+    console; users.seen_notices_at drives the app's unread badge."""
+    from payout.db.connection import translate_ddl
+    from payout.db.schema import SCHEMA
+
+    add_column(conn, "users", "seen_notices_at", "TEXT")
+    for table in ("vacancies", "rate_cards"):
+        start = SCHEMA.index(f"CREATE TABLE IF NOT EXISTS {table}")
+        ddl = SCHEMA[start : SCHEMA.index(");", start) + 2]
+        conn.execute(translate_ddl(ddl) if DB_URL else ddl)
+
+
 MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0001_baseline", _baseline),
     ("0002_reset_token_attempts", _0002_reset_token_attempts),
@@ -1301,6 +1314,7 @@ MIGRATIONS: list[tuple[str, Callable[[Any], None]]] = [
     ("0044_zomato_fe_reports", _0044_zomato_fe_reports),
     ("0045_referral_weeks", _0045_referral_weeks),
     ("0046_notification_bell", _0046_notification_bell),
+    ("0047_notices", _0047_notices),
 ]
 
 _TRACKING_DDL = (

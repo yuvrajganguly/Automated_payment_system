@@ -142,6 +142,7 @@ MONEY_KEYS = frozenset(
         "bonus",
         "installment_amount",
         "week_min_earning",
+        "joining_bonus",
         "rent_expected",
         "rent_collected",
         "rent_missed",

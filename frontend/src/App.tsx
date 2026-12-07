@@ -32,6 +32,7 @@ const ProcessedPayoutsPage = page(() => import('./pages/ProcessedPayoutsPage'), 
 const RidersPage = page(() => import('./pages/RidersPage'), 'RidersPage')
 const ActiveRidersPage = page(() => import('./pages/ActiveRidersPage'), 'ActiveRidersPage')
 const PersonPage = page(() => import('./pages/PersonPage'), 'PersonPage')
+const NoticesPage = page(() => import('./pages/NoticesPage'), 'NoticesPage')
 const EVsPage = page(() => import('./pages/EVsPage'), 'EVsPage')
 const EvProfilePage = page(() => import('./pages/EvProfilePage'), 'EvProfilePage')
 const ArrearsPage = page(() => import('./pages/ArrearsPage'), 'ArrearsPage')
@@ -80,6 +81,7 @@ export default function App() {
             <Route path="/companies" element={<CompaniesPage />} />
             <Route path="/companies/:name" element={<CompanyPage />} />
             <Route path="/hubs" element={<HubsPage />} />
+            <Route path="/notices" element={<NoticesPage />} />
             <Route path="/field" element={<FieldPage />} />
             <Route path="/adhoc" element={<ProcessPayoutPage />} />
             <Route path="/payout-history" element={<ProcessedPayoutsPage />} />

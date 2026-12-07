@@ -30,10 +30,12 @@ object Routes {
      * caller already has it on screen, and a recruiter standing in a hub with
      * one bar of signal should not need a round trip to fill in a form.
      */
-    const val NEW_RIDER = "new-rider?personId={personId}&name={name}"
+    const val NEW_RIDER = "new-rider?personId={personId}&name={name}&company={company}&hub={hub}"
 
-    fun newRider(personId: Long? = null, name: String? = null) =
-        "new-rider?personId=${personId ?: -1L}&name=${Uri.encode(name ?: "")}"
+    /** [company] / [hub] prefill the form — "Add a rider here" on a gap. */
+    fun newRider(personId: Long? = null, name: String? = null, company: String? = null, hub: String? = null) =
+        "new-rider?personId=${personId ?: -1L}&name=${Uri.encode(name ?: "")}" +
+            "&company=${Uri.encode(company ?: "")}&hub=${Uri.encode(hub ?: "")}"
 
     const val PERSON = "person/{personId}"
     fun person(id: Long) = "person/$id"
@@ -66,6 +68,7 @@ fun AppRoot(vm: SessionViewModel = hiltViewModel()) {
                 onOpenPerson = { id -> nav.navigate(Routes.person(id)) },
                 onNewRider = { nav.navigate(Routes.newRider()) },
                 onAddCompany = { id, name -> nav.navigate(Routes.newRider(id, name)) },
+                onNewRiderAt = { company, hub -> nav.navigate(Routes.newRider(company = company, hub = hub)) },
                 onSignOut = {
                     vm.signOut()
                     nav.navigate(Routes.LOGIN) { popUpTo(0) { inclusive = true } }
@@ -77,6 +80,8 @@ fun AppRoot(vm: SessionViewModel = hiltViewModel()) {
             arguments = listOf(
                 navArgument("personId") { type = NavType.LongType; defaultValue = -1L },
                 navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                navArgument("company") { type = NavType.StringType; defaultValue = "" },
+                navArgument("hub") { type = NavType.StringType; defaultValue = "" },
             ),
         ) {
             NewRiderScreen(

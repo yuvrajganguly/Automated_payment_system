@@ -77,6 +77,7 @@ _EXPECTED_STATUS = {
     # Optional by decision, so "there is no photo" is a normal answer and not
     # a gap in the seed — see docs/RECRUITER_API.md.
     "/api/evs/maintenance/{maint_id}/photo": 404,
+    "/api/notices/rate-cards/{cid}/file": 404,  # no rate cards in the demo seed
 }
 if DB_URL:
     # No single file to stream on Postgres; the route says to use pg_dump.
@@ -128,6 +129,7 @@ def smoke():
             "{maint_id}": "1",
             "{kind}": "cycle",
             "{run_id}": str(run_id),
+            "{cid}": "1",
         }
         yield client, app, subs
 

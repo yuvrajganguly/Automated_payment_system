@@ -568,3 +568,10 @@ expired, `403` = role not allowed, `404` = no such thing, `409` = would
 double-book (EV already assigned, bank account owned elsewhere, request
 already resolved), `413` / `415` = document too big / wrong type, `422` =
 body validation.
+
+## Notices (rider gaps and rate cards)
+
+- `GET /api/notices/feed` → `{gaps, rate_cards, unread, zone}`. Gaps are the open ones for the caller's zone plus any posted to "All"; each has `riders_needed`, `filled` (riders onboarded at that company/store since the gap was posted, one per person), `remaining`, optional `joining_bonus` (rupees), `note`, `closes_on`, `state` (open | filled) and `unread`. Rate cards are the version in force today per company/store: `lines[{label, amount, unit, note}]`, `notes`, `has_file`, `file_type`.
+- `POST /api/notices/feed/seen` — the bell goes quiet.
+- `GET /api/notices/rate-cards/{id}/file` — the company's own card (picture or PDF).
+- Posting is admin-only from the web console (People → Gaps & rate cards): `POST/PATCH /api/notices/vacancies`, `POST /api/notices/rate-cards`, `POST /api/notices/rate-cards/{id}/file`.

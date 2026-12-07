@@ -55,7 +55,8 @@ DOC_TYPES: tuple[str, ...] = (
 # object keys end up in logs, backups and bucket listings, and a staff
 # directory should not be readable from a file path.
 _SAFE_KEY = re.compile(
-    r"^(persons/\d+|staff/[0-9a-f]{16}/[a-z_]{1,24})/[0-9a-f]{32}\.[a-z0-9]{1,5}$"
+    # rate_cards/<id>: a company's own rate card attached to a notice.
+    r"^(persons/\d+|staff/[0-9a-f]{16}/[a-z_]{1,24}|rate_cards/\d+)/[0-9a-f]{32}\.[a-z0-9]{1,5}$"
 )
 
 

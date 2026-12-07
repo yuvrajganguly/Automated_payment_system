@@ -2,6 +2,7 @@ package com.qwikserve.recruiter.data.api
 
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.Field
@@ -13,6 +14,7 @@ import retrofit2.http.PATCH
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 /** The recruiter-facing slice of the payout server (docs/RECRUITER_API.md). */
 interface PayoutApi {
@@ -270,4 +272,17 @@ interface PayoutApi {
     @Multipart
     @POST("recruiters/me/photo")
     suspend fun uploadMyPhoto(@Part file: MultipartBody.Part): OkOut
+
+    /** Notices: the open rider gaps for my zone and the rate cards in force. */
+    @GET("notices/feed")
+    suspend fun noticeFeed(): NoticeFeed
+
+    /** Everything in the feed now counts as seen; the bell goes quiet. */
+    @POST("notices/feed/seen")
+    suspend fun noticesSeen(): OkOut
+
+    /** The company's own rate card — a picture or a PDF. */
+    @Streaming
+    @GET("notices/rate-cards/{id}/file")
+    suspend fun rateCardFile(@Path("id") cardId: Long): ResponseBody
 }

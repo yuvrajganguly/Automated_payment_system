@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import com.qwikserve.recruiter.ui.common.BarButton
 import com.qwikserve.recruiter.ui.common.GhostAction
 import com.qwikserve.recruiter.ui.common.Layout
@@ -46,6 +47,9 @@ import com.qwikserve.recruiter.ui.common.Rule
 import com.qwikserve.recruiter.ui.common.VDivider
 import com.qwikserve.recruiter.ui.common.rememberLayout
 import com.qwikserve.recruiter.ui.evs.EvsScreen
+import com.qwikserve.recruiter.ui.notices.NoticeBell
+import com.qwikserve.recruiter.ui.notices.NoticesScreen
+import com.qwikserve.recruiter.ui.notices.NoticesViewModel
 import com.qwikserve.recruiter.ui.person.PersonScreen
 import com.qwikserve.recruiter.ui.profile.ProfileScreen
 import com.qwikserve.recruiter.ui.requests.RequestsScreen
@@ -74,6 +78,8 @@ enum class Tab(
     TODAY("Today"), RIDERS("Riders"), EVS("EVs"), REQUESTS("Requests"),
     STATS("My numbers"), ZONE("My zone", headOnly = true),
     PROFILE("Profile", inStrip = false),
+    /** Reached from the bell beside your face, like Profile. */
+    NOTICES("Notices", inStrip = false),
 }
 
 /**
@@ -88,8 +94,11 @@ fun HomeScreen(
     onOpenPerson: (Long) -> Unit,
     onNewRider: () -> Unit,
     onAddCompany: (Long, String) -> Unit,
+    onNewRiderAt: (company: String, hub: String?) -> Unit,
     onSignOut: () -> Unit,
     vm: HomeViewModel = hiltViewModel(),
+    // One instance for the bell and the screen, so the badge and the list agree.
+    notices: NoticesViewModel = hiltViewModel(),
 ) {
     val layout = rememberLayout()
     var tab by rememberSaveable { mutableIntStateOf(Tab.TODAY.ordinal) }
@@ -117,6 +126,15 @@ fun HomeScreen(
         }
     }
 
+    // The bell keeps itself current while the app is open: a gap posted on
+    // the web shows up within a few minutes without anyone pulling to refresh.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5 * 60_000L)
+            notices.refresh()
+        }
+    }
+
     // Beside a detail pane, opening a rider is a selection; otherwise it is a screen.
     val open: (Long) -> Unit = { id -> if (layout.twoPane) picked = id else onOpenPerson(id) }
     val body: @Composable () -> Unit = {
@@ -128,12 +146,13 @@ fun HomeScreen(
             Tab.STATS -> StatsScreen(onOpenPerson = open)
             Tab.ZONE -> ZoneScreen()
             Tab.PROFILE -> ProfileScreen(onSignOut = onSignOut)
+            Tab.NOTICES -> NoticesScreen(vm = notices, onAddRider = onNewRiderAt)
         }
     }
 
     // The second pane is for tabs that are lists of riders. Profile is nobody
     // else's page, so on a wide screen it simply takes the whole width.
-    val splitPane = layout.twoPane && Tab.entries[tab] != Tab.PROFILE
+    val splitPane = layout.twoPane && Tab.entries[tab] != Tab.PROFILE && Tab.entries[tab] != Tab.NOTICES
 
     Surface(Modifier.fillMaxSize(), color = Qwik.Bg) {
         if (layout.rail) {
@@ -146,6 +165,7 @@ fun HomeScreen(
                     selected = tab,
                     onSelect = { tab = it },
                     onNewRider = onNewRider,
+                    noticeCount = notices.badge,
                 )
                 VDivider()
                 Box(
@@ -176,6 +196,11 @@ fun HomeScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         color = Qwik.Ink,
                         modifier = Modifier.weight(1f),
+                    )
+                    NoticeBell(
+                        count = notices.badge,
+                        selected = Tab.entries[tab] == Tab.NOTICES,
+                        onClick = { tab = Tab.NOTICES.ordinal },
                     )
                     Spacer(Modifier.width(12.dp))
                     MeButton(
@@ -227,10 +252,23 @@ private fun Rail(
     selected: Int,
     onSelect: (Int) -> Unit,
     onNewRider: () -> Unit,
+    noticeCount: Int,
 ) {
     Column(Modifier.width(232.dp).fillMaxHeight().padding(bottom = 16.dp)) {
         Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 18.dp)) {
-            Text("Qwikserve", style = MaterialTheme.typography.headlineSmall, color = Qwik.Ink)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Qwikserve",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Qwik.Ink,
+                    modifier = Modifier.weight(1f),
+                )
+                NoticeBell(
+                    count = noticeCount,
+                    selected = Tab.entries[selected] == Tab.NOTICES,
+                    onClick = { onSelect(Tab.NOTICES.ordinal) },
+                )
+            }
             Spacer(Modifier.height(12.dp))
             // Same rule as the phone header: your own face is the way to your
             // own profile, so the rail does not list it as a tab either. There

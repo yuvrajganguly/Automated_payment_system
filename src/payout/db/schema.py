@@ -534,7 +534,49 @@ CREATE TABLE IF NOT EXISTS users (
     display_name  TEXT,                           -- what the console shows instead of the email
     created_at    TEXT DEFAULT (datetime('now')),
     -- The web console's bell: the newest activity_log id this user has seen.
-    seen_activity_id INTEGER NOT NULL DEFAULT 0
+    seen_activity_id INTEGER NOT NULL DEFAULT 0,
+    -- The app's Notices badge: when this user last opened Notices.
+    seen_notices_at TEXT
+);
+
+-- ── vacancies ("gaps") ──────────────────────────────────────────────────────
+-- Riders a company / store needs, posted from the console and shown to the
+-- recruiters of that zone in the app (api/routes/notices.py). zone NULL = all
+-- zones. The fill count is not stored: it is the riders onboarded there since
+-- created_at, counted live.
+CREATE TABLE IF NOT EXISTS vacancies (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    company        TEXT NOT NULL,
+    hub            TEXT,
+    zone           TEXT,
+    riders_needed  INTEGER NOT NULL,
+    joining_bonus  INTEGER,                    -- paise, optional
+    note           TEXT,
+    closes_on      TEXT,
+    status         TEXT NOT NULL DEFAULT 'open', -- open | closed
+    created_by     TEXT,
+    created_at     TEXT DEFAULT (datetime('now')),
+    updated_at     TEXT,
+    closed_at      TEXT
+);
+
+-- ── rate_cards ──────────────────────────────────────────────────────────────
+-- What a company (or one store of it) pays a rider, as shown to recruiters.
+-- Versioned: the row with the latest effective_from on or before today is in
+-- force. lines is JSON [{label, amount (paise), unit, note}]; the optional
+-- file is the company's own card (picture / PDF) in the document store.
+CREATE TABLE IF NOT EXISTS rate_cards (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    company        TEXT NOT NULL,
+    hub            TEXT,
+    effective_from TEXT NOT NULL,
+    lines          TEXT NOT NULL DEFAULT '[]',
+    notes          TEXT,
+    file_key       TEXT,
+    file_type      TEXT,
+    file_name      TEXT,
+    created_by     TEXT,
+    created_at     TEXT DEFAULT (datetime('now'))
 );
 
 -- ── recruiter_profiles ──────────────────────────────────────────────────────

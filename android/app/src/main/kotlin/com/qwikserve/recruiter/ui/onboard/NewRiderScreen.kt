@@ -97,7 +97,8 @@ class NewRiderViewModel @Inject constructor(
     /** Taken with the camera or picked from the gallery; uploaded once the
      *  rider exists, because the photo hangs off their person id. */
     var photo by mutableStateOf<Uri?>(null)
-    var company by mutableStateOf("")
+    // Prefilled from a gap's "Add a rider here"; blank otherwise.
+    var company by mutableStateOf(state.get<String>("company").orEmpty())
     /** Zomato runs three kinds of id; the office pays each differently, so
      *  the recruiter says which when adding one. Index into [ZOMATO_TYPES]. */
     var zomatoType by mutableStateOf(-1)
@@ -105,7 +106,7 @@ class NewRiderViewModel @Inject constructor(
     // Handed over by the caller in attach mode; they already had it on screen.
     var name by mutableStateOf(state.get<String>("name").orEmpty())
     var riderId by mutableStateOf("")
-    var hub by mutableStateOf("")
+    var hub by mutableStateOf(state.get<String>("hub").orEmpty())
     var phone by mutableStateOf("")
     var aadhaar by mutableStateOf("")
     var pan by mutableStateOf("")
