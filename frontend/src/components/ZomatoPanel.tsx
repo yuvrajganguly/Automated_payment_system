@@ -23,7 +23,7 @@ type Rider = {
 type Detail = {
   files: DayFile[]
   riders: Rider[]
-  by_type: { type: string; riders: number; orders: number; gross: number }[]
+  by_type: { type: string; riders: number; orders: number; gross: number; zomato_due?: number }[]
   needs_type: Rider[]
   already_paid: { rider_id: string; day: string; cycle: string; orders: number }[]
 }
@@ -58,7 +58,7 @@ export function ZomatoPanel({ company }: { company: string }) {
 
   function take(list: FileList | null) {
     if (!list || !list.length) return
-    const next = Array.from(list).filter((f) => /\.xlsx?$/i.test(f.name))
+    const next = Array.from(list).filter((f) => /\.(xlsx?|csv)$/i.test(f.name))
     setFiles([...files.filter((f) => !next.some((n) => n.name === f.name)), ...next])
     setData(null); setDone(null); setError(null)
   }
@@ -106,7 +106,7 @@ export function ZomatoPanel({ company }: { company: string }) {
         {files.length
           ? `${files.length} file${files.length === 1 ? '' : 's'} chosen — drop more or click to add`
           : 'Drop the FE report files for this cycle — or click to choose.'}
-        <input ref={inputRef} type="file" accept=".xlsx,.xls" multiple className="hidden"
+        <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" multiple className="hidden"
                onChange={(e) => { take(e.target.files); e.target.value = '' }} />
       </div>
       {files.length > 0 && (
@@ -142,7 +142,7 @@ export function ZomatoPanel({ company }: { company: string }) {
           <div className="flex flex-wrap gap-2 text-xs">
             {z.files.map((f) => (
               <span key={f.name + f.day} className="border rounded px-2 py-0.5" title={f.vendor}>
-                {f.day} · {/MFFLEET/i.test(f.vendor) ? 'MFFLEET' : 'ZFPP'} · {f.rows} FE
+                {f.day} · {/MFFLEET/i.test(f.vendor) ? 'MFFLEET' : 'ZFPP'} · {f.rows} {f.day.includes('→') ? 'trips' : 'FE'}
               </span>
             ))}
           </div>
@@ -151,6 +151,7 @@ export function ZomatoPanel({ company }: { company: string }) {
               <div key={t.type} className="panel px-3 py-2">
                 <span className={TYPE_TONE[t.type] ?? ''}>{t.type}</span> · {t.riders} rider{t.riders === 1 ? '' : 's'} · {t.orders} orders
                 {t.type !== 'Commission' && t.type !== 'Not set' && <> · <b>₹{money(t.gross)}</b></>}
+                {!!t.zomato_due && <> · Zomato pays ₹{money(t.zomato_due)}</>}
               </div>
             ))}
           </div>

@@ -312,8 +312,6 @@ export function PersonPage() {
         />
       )}
 
-      {isAdmin && <RentPaidInCashCard personId={person.person_id} onPosted={load} />}
-      {isAdmin && <SetLastBilledDayCard personId={person.person_id} onPosted={load} />}
       {isAdmin && <AdjustmentForm personId={person.person_id} onPosted={load} />}
       {isAdmin && <WriteOffArrearsCard personId={person.person_id} onPosted={load} />}
       {user?.role === 'recruiter' && <MoneyRequestCard personId={person.person_id} />}
@@ -400,123 +398,6 @@ function PersonTimeline({ personId }: { personId: number }) {
           </ol>
         </div>
       )}
-    </div>
-  )
-}
-
-function RentPaidInCashCard({ personId, onPosted }: { personId: number; onPosted: () => void }) {
-  const [amount, setAmount] = useState('')
-  const [paidOn, setPaidOn] = useState(todayISO())
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<string | null>(null)
-  const [tone, setTone] = useState<'ok' | 'err'>('ok')
-
-  async function submit(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setMsg(null)
-    try {
-      const r = await api.post<{ applied_to_arrears: number; applied_to_dues?: number; applied_to_rent: number }>(
-        '/ledger/rent-payment', { person_id: personId, amount: Number(amount), paid_on: paidOn },
-      )
-      setTone('ok')
-      const parts = []
-      if (r.applied_to_arrears) parts.push(`₹${r.applied_to_arrears} against arrears`)
-      if (r.applied_to_dues) parts.push(`₹${r.applied_to_dues} against carried dues`)
-      if (r.applied_to_rent) parts.push(`₹${r.applied_to_rent} for the current week`)
-      setMsg(parts.length ? `Recorded: ${parts.join(', ')}.` : 'Recorded.')
-      setAmount(''); onPosted()
-    } catch (err) {
-      setTone('err'); setMsg(err instanceof Error ? err.message : 'Failed')
-    } finally { setBusy(false) }
-  }
-
-  return (
-    <div className="panel p-4 mt-6 border-l-[3px] border-l-amber-400">
-      <h3 className="font-semibold mb-1">Rent paid in cash</h3>
-      <p className="text-xs text-slate-500 mb-3">
-        Records money the rider handed over outside a payout — the only way rent reaches the books for
-        a rider whose company pays him directly. Applied to EV arrears first (including this week's rent
-        due), then to the current week. The balance does not move; the receipt is logged under your name.
-      </p>
-      <form onSubmit={submit} className="flex flex-wrap gap-2 items-end">
-        <label className="block text-sm">
-          <span className="block text-xs">Amount (₹) *</span>
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} type="number" min="1" step="1"
-                 className="border rounded px-3 py-1.5 w-32" />
-        </label>
-        <label className="block text-sm">
-          <span className="block text-xs">Paid on</span>
-          <input value={paidOn} onChange={(e) => setPaidOn(e.target.value)} type="date" max={todayISO()}
-                 className="border rounded px-3 py-1.5" />
-        </label>
-        <button type="submit" disabled={busy || !(Number(amount) > 0)}
-                className="bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded disabled:opacity-50">
-          {busy ? 'Saving…' : 'Record cash receipt'}
-        </button>
-        {msg && (
-          <span className={'text-xs ' + (tone === 'err' ? 'text-red-400' : 'text-emerald-300')}>{msg}</span>
-        )}
-      </form>
-    </div>
-  )
-}
-
-function SetLastBilledDayCard({ personId, onPosted }: { personId: number; onPosted: () => void }) {
-  const [through, setThrough] = useState('')
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<string | null>(null)
-  const [tone, setTone] = useState<'ok' | 'err'>('ok')
-
-  async function submit(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setMsg(null)
-    try {
-      const r = await api.post<{
-        rent_charged_through: string; previous: string | null; days_waived: number; ev_id: string
-      }>(`/persons/${personId}/rent-meter`, { through, reason })
-      setTone('ok')
-      setMsg(
-        `Rent meter → ${r.rent_charged_through}` +
-        (r.previous ? ` (was ${r.previous})` : '') +
-        ` · ${r.days_waived} day${r.days_waived === 1 ? '' : 's'} marked accounted for on ${r.ev_id}`,
-      )
-      setThrough(''); setReason(''); onPosted()
-    } catch (err) {
-      setTone('err'); setMsg(err instanceof Error ? err.message : 'Failed')
-    } finally { setBusy(false) }
-  }
-
-  return (
-    <div className="panel p-4 mt-6 border-l-[3px] border-l-emerald-400">
-      <h3 className="font-semibold mb-1">Set Last Billed Day</h3>
-      <p className="text-xs text-slate-500 mb-3">
-        Moves the EV rent meter forward to this date. Every day up to it that nothing has
-        billed yet is marked accounted for (no money recorded, nothing added to arrears), so
-        the next cycle will not catch those days up and the unbilled-days sweep will not raise
-        them. Use it when rent for those days was settled outside the system or is not owed.
-        Forward only — to bill again from an earlier day use the write-off card below.
-      </p>
-      <form onSubmit={submit} className="flex flex-wrap gap-2 items-end">
-        <label className="block text-sm">
-          <span className="block text-xs">Billed through *</span>
-          <input value={through} onChange={(e) => setThrough(e.target.value)}
-                 type="date" max={todayISO()} className="border rounded px-3 py-1.5" />
-        </label>
-        <label className="block text-sm flex-1 min-w-[200px]">
-          <span className="block text-xs">Reason *</span>
-          <input value={reason} onChange={(e) => setReason(e.target.value)}
-                 placeholder="e.g. paid in cash to owner on 3 Sep, ref# 12345"
-                 className="w-full border rounded px-3 py-1.5" />
-        </label>
-        <button type="submit" disabled={busy || !through || !reason.trim()}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded disabled:opacity-50">
-          {busy ? 'Saving…' : 'Set last billed day'}
-        </button>
-        {msg && (
-          <span className={'text-xs ' + (tone === 'err' ? 'text-red-400' : 'text-emerald-300')}>
-            {msg}
-          </span>
-        )}
-      </form>
     </div>
   )
 }

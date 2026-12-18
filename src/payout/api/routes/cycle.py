@@ -493,7 +493,9 @@ async def run_cycle(
 
         uploads = [f for f in (files or []) if f is not None] + ([file] if file is not None else [])
         if not uploads:
-            raise HTTPException(400, f"Drop the {company} FE report files for this cycle.")
+            raise HTTPException(
+                400, f"Drop the {company} FE reports or trip paysheet for this cycle."
+            )
         blobs = [(u.filename or "file.xlsx", await u.read()) for u in uploads]
         try:
             batch = zomato.read_files(blobs)
@@ -505,7 +507,7 @@ async def run_cycle(
         if not zom.records and not zom.commission and not zom.needs_type:
             raise HTTPException(
                 400,
-                "No FE report rows fall inside this cycle"
+                "No FE report or trip rows fall inside this cycle"
                 + (" — every day in it was already paid." if zom.already_paid else "."),
             )
         if commit and zom.needs_type:
@@ -679,11 +681,12 @@ def _zomato_payload(zom, result) -> dict:
     by_type: dict[str, dict] = {}
     for x in zom.riders:
         t = by_type.setdefault(
-            x["type"], {"type": x["type"], "riders": 0, "orders": 0.0, "gross": 0}
+            x["type"], {"type": x["type"], "riders": 0, "orders": 0.0, "gross": 0, "zomato_due": 0}
         )
         t["riders"] += 1
         t["orders"] += x["orders"]
         t["gross"] += x["gross"]
+        t["zomato_due"] += x.get("zomato_due", 0)
     return {
         "files": [f.__dict__ for f in getattr(zom, "_files", [])],
         "riders": riders,
@@ -718,7 +721,11 @@ def _zomato_sheets(buf, zom):
             "Login hours",
             "Cancellations",
             "Denials",
+            "Trips",
+            "Batched orders",
+            "Km over 5",
             "Gross",
+            "Zomato pays",
             "Working",
         ),
         rows=[
@@ -733,15 +740,19 @@ def _zomato_sheets(buf, zom):
                 x["login_hours"],
                 x["cancellations"],
                 x["denials"],
+                x.get("trips", 0),
+                x.get("batched_extra", 0),
+                x.get("km_over_5", 0),
                 x["gross"],
+                x.get("zomato_due", 0),
                 x["working"],
             )
             for x in zom.riders
         ],
-        numeric_cols=(5, 6, 7, 8, 9, 10, 11),
-        totals_cols=(6, 7, 8, 11),
-        money_cols=(11,),
-        left_align_cols=(1, 2, 3, 4, 12),
+        numeric_cols=(5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15),
+        totals_cols=(6, 7, 8, 11, 12, 13, 14, 15),
+        money_cols=(14, 15),
+        left_align_cols=(1, 2, 3, 4, 16),
     )
     if zom.commission:
         add_styled_sheet(

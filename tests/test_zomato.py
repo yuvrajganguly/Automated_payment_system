@@ -223,3 +223,73 @@ def test_editing_the_company_keeps_the_fe_parser_and_flat_rate(db, client):  # n
     ).fetchone()
     assert row["parser_type"] == "zomato" and row["per_order_rate"] == 3000
     assert row["payment_model"] == "direct"
+
+
+# ── Trip paysheet (one row per trip; every id paid per trip) ─────────────────
+
+TRIP_HEAD = (
+    "dt,vendor_name,id,trip_id,tab_id1,tab_id2,orders,tip_amount,order_value,dispute_type,"
+    "pay,final_dc,created_at,assigned_at,delivered_at,pickup_locality_name,"
+    "drop_locality_name,israining,pickup_distance,drop_distance,Total dist,city_name"
+)
+
+
+def trips_csv(rows) -> bytes:
+    """rows: (day, fe_id, trip_id, orders, total_km)."""
+    lines = [TRIP_HEAD]
+    for d, fe, trip, orders, km in rows:
+        lines.append(
+            f"{d:%Y%m%d},Qwikserve logistic services LLP ZFPP,{fe},{trip},1,,{orders},30,250,,"
+            f'55,0,41:49.0,45:48.0,07:15.0,Jadavpur,"Kasba, Kolkata",FALSE,1,{km - 1},{km},Kolkata'
+        )
+    return ("\n".join(lines) + "\n").encode()
+
+
+def test_trip_pay_rules():
+    # single order, short trip: ₹45 to the rider, ₹55 from Zomato
+    assert zomato.trip_pay(1, 3.0) == (4500, 5500, 0, 0.0)
+    # exactly 5 km earns nothing extra
+    assert zomato.trip_pay(1, 5.0)[:2] == (4500, 5500)
+    # two batched orders over 6.34 km: 45 + 25 + 1.34 km × 3 / 55 + 27.50 + 1.34 km × 5
+    assert zomato.trip_pay(2, 6.34) == (4500 + 2500 + 402, 5500 + 2750 + 670, 1, 1.34)
+
+
+def test_the_trip_paysheet_is_read_from_csv():
+    b = zomato.read_files(
+        [("q.csv", trips_csv([(MON, 12617272, 1, 1, 1.84), (MON, 12617272, 2, 2, 8.62)]))]
+    )
+    (row,) = b.rows.values()
+    assert row["fe_id"] == "12617272" and row["day"] == MON.isoformat()
+    assert row["trips"] == 2 and row["orders"] == 3 and row["batched_extra"] == 1
+    assert row["trip_gross"] == 4500 + 4500 + 2500 + int(round(3.62 * 300))
+    # a re-download of the same trip is counted once
+    again = zomato.read_files([("a.csv", trips_csv([(MON, 1, 9, 1, 2)]))] * 2)
+    assert next(iter(again.rows.values()))["trips"] == 1
+
+
+def test_every_id_on_the_trip_paysheet_is_paid_per_trip(db, client):  # noqa: F811
+    _roster(db)
+    tue = MON + timedelta(days=1)
+    data = trips_csv(
+        [
+            (MON, "FE1002", 101, 1, 2.0),  # Salary id: paid per trip anyway
+            (tue, "FE1002", 102, 2, 7.5),
+            (MON, "FE1004", 103, 1, 4.0),  # no type set: still paid, no block
+        ]
+    )
+    r = _run(client, [("New_Query.csv", data)])
+    assert r.status_code == 200, r.text
+    z = {x["rider_id"]: x for x in r.json()["zomato"]["riders"]}
+    assert z["FE1002"]["type"] == "Per trip" and z["FE1002"]["trips"] == 2
+    assert z["FE1002"]["gross"] == (4500 + 4500 + 2500 + 750) / 100
+    assert z["FE1002"]["zomato_due"] == (5500 + 5500 + 2750 + 1250) / 100
+    assert z["FE1004"]["gross"] == 45.0 and not r.json()["zomato"]["needs_type"]
+
+    r = _run(client, [("New_Query.csv", data)], commit=True)
+    assert r.status_code == 200, r.text
+    wb = load_workbook(io.BytesIO(base64.b64decode(r.json()["xlsx"]["content_base64"])))
+    head = [c.value for c in wb["Zomato detail"][1]]
+    assert "Zomato pays" in head and "Km over 5" in head
+    # the same paysheet again: every rider-day is already paid, so nothing runs
+    again = _run(client, [("New_Query.csv", data)])
+    assert again.status_code == 400 and "already paid" in again.text

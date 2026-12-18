@@ -29,6 +29,18 @@ prompt, priced at the flat rate meanwhile.
 Each (rider, day) is paid once: days a committed cycle already paid
 (``payout_order_days``) are skipped, as for Shadowfax. If the same day comes
 in twice (a re-download), the later file wins.
+
+**Trip paysheet (2026-12).** Zomato also sends a trip-level export (CSV or
+xlsx): one row per trip with ``dt``, ``id`` (the FE ID), ``trip_id``,
+``orders`` (orders batched on that trip) and ``Total dist`` (pickup + drop,
+km). Every id in it is paid per trip, whatever its Flat/Salary type:
+
+* first order of a trip ₹45 to the rider (Zomato pays us ₹55);
+* each further order batched on the same trip ₹25 (Zomato: half, ₹27.50);
+* km of ``Total dist`` beyond 5 at ₹3 a km (Zomato: ₹5 a km).
+
+Tips are ignored for now (not known to reach us). What Zomato owes us for the
+same trips is worked out alongside, so the margin can be checked.
 """
 
 from __future__ import annotations
@@ -44,6 +56,15 @@ from payout.domain.models import ParseResult, RiderRecord
 
 PARSER_TYPE = "zomato"
 COMMISSION_VENDORS = ("MFFLEET",)
+
+# Trip paysheet rates, paise. RIDER_* is what we pay; ZOMATO_* what Zomato pays us.
+FREE_KM = 5.0
+RIDER_FIRST_ORDER = 4500
+RIDER_BATCHED_ORDER = 2500
+RIDER_PER_KM = 300
+ZOMATO_FIRST_ORDER = 5500
+ZOMATO_BATCHED_ORDER = 2750
+ZOMATO_PER_KM = 500
 _DATE8 = re.compile(r"(20\d{2})[-_]?(\d{2})[-_]?(\d{2})")
 
 # Column → our key. Matched case- and space-insensitively.
@@ -130,6 +151,98 @@ class Batch:
     # (fe_id, day) -> row dict (numeric fields + fe_name + vendor + _file)
     rows: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    # trip_id -> trip dict, from trip paysheets (a later file wins per trip)
+    trips: dict = field(default_factory=dict)
+
+
+def trip_pay(orders: float, km: float) -> tuple[int, int, int, float]:
+    """(rider paise, Zomato paise, batched extra orders, km beyond FREE_KM) for one trip."""
+    n = max(1, int(round(orders or 0)))
+    extra = n - 1
+    over = max(0.0, round(float(km or 0) - FREE_KM, 3))
+    rider = RIDER_FIRST_ORDER + extra * RIDER_BATCHED_ORDER + int(round(over * RIDER_PER_KM))
+    zomato = ZOMATO_FIRST_ORDER + extra * ZOMATO_BATCHED_ORDER + int(round(over * ZOMATO_PER_KM))
+    return rider, zomato, extra, over
+
+
+def _is_trip_header(row) -> bool:
+    keys = {_key(c) for c in row}
+    return {"tripid", "id", "orders"} <= keys and ("totaldist" in keys or "dropdistance" in keys)
+
+
+def read_trips(name: str, grid: list[list]) -> tuple[str, list[dict]]:
+    """(vendor, trips) from a trip paysheet given as rows of cells."""
+    head_at = next((i for i, row in enumerate(grid) if _is_trip_header(row)), None)
+    if head_at is None:
+        raise ValueError(f"{name}: no trip header (dt, id, trip_id, orders, Total dist)")
+    col = {_key(c): j for j, c in enumerate(grid[head_at]) if _fe(c)}
+    if "totaldist" not in col:
+        raise ValueError(f"{name}: no 'Total dist' column — needed for the over-5 km pay")
+
+    def cell(row, k):
+        j = col.get(k)
+        return row[j] if j is not None and j < len(row) else None
+
+    vendors: set[str] = set()
+    out = []
+    for i, row in enumerate(grid[head_at + 1 :], start=head_at + 2):
+        fe = _fe(cell(row, "id"))
+        if not fe:
+            continue
+        day = _parse_day(cell(row, "dt"))
+        if not day:
+            raise ValueError(f"{name}: row {i} has no readable date in 'dt'")
+        vendor = str(cell(row, "vendorname") or "").strip()
+        vendors.add(vendor)
+        trip = _fe(cell(row, "tripid")) or f"{name}:{i}"
+        out.append(
+            {
+                "trip_id": trip,
+                "fe_id": fe,
+                "day": day,
+                "vendor": vendor,
+                "orders": _num(cell(row, "orders")) or 1.0,
+                "km": _num(cell(row, "totaldist")),
+            }
+        )
+    return ", ".join(sorted(v for v in vendors if v)), out
+
+
+def _trip_days(b: Batch) -> None:
+    """Fold the batch's trips into one row per (FE ID, day), priced per trip."""
+    per: dict = {}
+    for t in b.trips.values():
+        rider, zomato, extra, over = trip_pay(t["orders"], t["km"])
+        r = per.setdefault(
+            (t["fe_id"], t["day"]),
+            {
+                "fe_id": t["fe_id"],
+                "fe_name": "",
+                "vendor": t["vendor"],
+                "_file": t["_file"],
+                "day": t["day"],
+                "kind": "trip",
+                "trips": 0,
+                "batched_extra": 0,
+                "km_over": 0.0,
+                "trip_gross": 0,
+                "zomato_due": 0,
+                **{k: 0.0 for k in _NUMERIC},
+            },
+        )
+        r["trips"] += 1
+        r["orders"] += max(1, int(round(t["orders"])))
+        r["batched_extra"] += extra
+        r["km_over"] = round(r["km_over"] + over, 3)
+        r["trip_gross"] += rider
+        r["zomato_due"] += zomato
+    for key, r in per.items():
+        if key in b.rows:
+            b.warnings.append(
+                f"{key[0]} on {key[1]} is in both an FE report and the trip paysheet — "
+                "the trip paysheet is used"
+            )
+        b.rows[key] = r
 
 
 def _label_value(grid: list[list], label: str):
@@ -181,25 +294,46 @@ def read_files(files: list[tuple[str, bytes]]) -> Batch:
     for the same (FE ID, day)."""
     b = Batch()
     for name, data in files:
-        try:
-            xl = pd.ExcelFile(io.BytesIO(data))
-        except Exception as e:  # noqa: BLE001
-            raise ValueError(f"{name}: not a readable .xlsx ({e})") from e
-        found = False
-        for sheet in xl.sheet_names:
-            df = pd.read_excel(xl, sheet_name=sheet, header=None, dtype=object)
-            grid = df.where(pd.notna(df), None).values.tolist()
+        for label, grid in _grids(name, data):
+            if any(_is_trip_header(row) for row in grid[:15]):
+                vendor, trips = read_trips(label, grid)
+                days = sorted({t["day"] for t in trips})
+                span = f"{days[0]} → {days[-1]}" if days else ""
+                b.files.append(DayFile(name=name, vendor=vendor, day=span, rows=len(trips)))
+                for t in trips:
+                    t["_file"] = name
+                    b.trips[t["trip_id"]] = t
+                break
             if not any(_key(c) == "feid" for row in grid for c in row):
                 continue
-            vendor, day, rows = read_sheet(f"{name} [{sheet}]", grid)
-            found = True
+            vendor, day, rows = read_sheet(label, grid)
             b.files.append(DayFile(name=name, vendor=vendor, day=day, rows=len(rows)))
             for r in rows:
                 r["vendor"], r["_file"], r["day"] = vendor, name, day
                 b.rows[(r["fe_id"], day)] = r
-        if not found:
-            raise ValueError(f"{name}: no sheet with an 'FE ID' table")
+        else:
+            if not any(f.name == name for f in b.files):
+                raise ValueError(f"{name}: no FE report table or trip paysheet in it")
+    _trip_days(b)
     return b
+
+
+def _grids(name: str, data: bytes):
+    """(label, rows of cells) for every sheet of an .xlsx, or the one table of a CSV."""
+    if name.lower().endswith(".csv") or data[:2] != b"PK":
+        try:
+            df = pd.read_csv(io.BytesIO(data), header=None, dtype=object, encoding="utf-8-sig")
+        except Exception as e:  # noqa: BLE001
+            raise ValueError(f"{name}: not a readable .xlsx or .csv ({e})") from e
+        yield name, df.where(pd.notna(df), None).values.tolist()
+        return
+    try:
+        xl = pd.ExcelFile(io.BytesIO(data))
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"{name}: not a readable .xlsx ({e})") from e
+    for sheet in xl.sheet_names:
+        df = pd.read_excel(xl, sheet_name=sheet, header=None, dtype=object)
+        yield f"{name} [{sheet}]", df.where(pd.notna(df), None).values.tolist()
 
 
 @dataclass
@@ -276,9 +410,23 @@ def price(conn, company: str, batch: Batch, cycle_start: date, cycle_end: date, 
                 "days_present": 0,
                 "cancellations": 0.0,
                 "denials": 0.0,
+                "trips": 0,
+                "batched_extra": 0,
+                "km_over": 0.0,
+                "zomato_due": 0,
+                "trip_days": [],  # (day, orders, rider paise)
+                "fe_days": [],
             },
         )
         x["vendors"].add(r["vendor"])
+        if r.get("kind") == "trip":
+            x["trip_days"].append((day, r["orders"], r["trip_gross"]))
+            x["trips"] += r["trips"]
+            x["batched_extra"] += r["batched_extra"]
+            x["km_over"] = round(x["km_over"] + r["km_over"], 3)
+            x["zomato_due"] += r["zomato_due"]
+        else:
+            x["fe_days"].append(day)
         x["days"].append((day, r["orders"]))
         for k in ("orders", "rain_orders", "login_hours", "cancellations", "denials"):
             x[k] += r[k]
@@ -314,7 +462,47 @@ def price(conn, company: str, batch: Batch, cycle_start: date, cycle_end: date, 
             ),
             "gross": 0,
             "working": "",
+            "trips": x["trips"],
+            "batched_extra": x["batched_extra"],
+            "km_over_5": round(x["km_over"], 2),
+            "zomato_due": 0,
         }
+        if x["trip_days"]:
+            # Trip paysheet: every id is paid per trip, whatever its type.
+            if x["fe_days"]:
+                p.warnings.append(
+                    f"{name} ({fe}) has FE-report days with no trip rows "
+                    f"({', '.join(sorted(x['fe_days'])[:5])}) — only the trip days are paid; "
+                    "add those days' trip paysheet to pay them"
+                )
+            gross = sum(g for _, _, g in x["trip_days"])
+            trip_orders = sum(o for _, o, _ in x["trip_days"])
+            line.update(
+                type="Per trip",
+                orders=trip_orders,
+                gross=gross,
+                zomato_due=x["zomato_due"],
+                working=(
+                    f"{x['trips']} trip(s) × ₹{RIDER_FIRST_ORDER / 100:g}"
+                    + (
+                        f" + {x['batched_extra']} batched × ₹{RIDER_BATCHED_ORDER / 100:g}"
+                        if x["batched_extra"]
+                        else ""
+                    )
+                    + (
+                        f" + {x['km_over']:.2f} km over {FREE_KM:g} × ₹{RIDER_PER_KM / 100:g}"
+                        if x["km_over"]
+                        else ""
+                    )
+                ),
+            )
+            p.riders.append(line)
+            p.records.append(
+                RiderRecord(rider_id=fe, payout=gross, orders=trip_orders, name=name or None)
+            )
+            for day, o, g in x["trip_days"]:
+                p.day_rows.append({"rider_id": fe, "order_date": day, "orders": int(o), "gross": g})
+            continue
         if model in ("commission", "direct"):
             line["type"] = "Commission"
             if vendor_says == "zfpp" and known is not None and not known["payment_model"]:
@@ -400,8 +588,11 @@ def to_parse_result(company: str, priced: Priced) -> ParseResult:
     res = ParseResult(company=company, records=list(priced.records), sheet="Zomato FE report")
     res.matched_columns = {
         "rider_id": "FE ID",
-        "payout": "Flat: orders × rate · Salary: salary − days off + incentives",
-        "orders": "Total Orders",
+        "payout": (
+            "Trip paysheet: ₹45/trip + ₹25 per batched order + ₹3/km over 5 · "
+            "FE report: Flat orders × rate, Salary salary − days off + incentives"
+        ),
+        "orders": "Total Orders / trip orders",
     }
     res.warnings.extend(priced.warnings)
     return res
