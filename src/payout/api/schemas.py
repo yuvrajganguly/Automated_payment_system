@@ -203,6 +203,8 @@ class RiderOut(BaseModel):
     is_active: bool = True
     salary: int | None = None  # paise per cycle (salary companies); rupeeized out
     recruited_by: str | None = None  # users.email of who onboarded this rider id
+    recruited_by_name: str | None = None  # their display name (rider page only)
+    added_on: str | None = None  # date this rider id was created (rider page only)
     payment_model: str | None = None  # overrides the company's for this id; None = company default
     zone: str | None = None  # North | South from the hub, None when unassigned
     # Has a paysheet company paid this rider for a cycle ending in the last 12

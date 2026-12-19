@@ -478,7 +478,21 @@ INA_HEADERS = [
 INA_NUM = [8, 9]
 
 
-def _inactive_sheet(wb, rows):
+RECENT_UNPAID_TITLE = (
+    "Recently onboarded, NOT in this payout (added in the last 14 days of the cycle)"
+)
+RECENT_UNPAID_HEADERS = [
+    "Person ID",
+    "Rider ID",
+    "Name",
+    "Hub",
+    "Phone",
+    "Onboarded on",
+    "Added by",
+]
+
+
+def _inactive_sheet(wb, rows, recent_unpaid=()):
     ws = wb.create_sheet("INACTIVE")
     _write_header(ws, INA_HEADERS)
     for i, r in enumerate(rows, 2):
@@ -506,6 +520,25 @@ def _inactive_sheet(wb, rows):
         flagged = r.current_balance < 0 or r.arrears_outstanding > 0 or "Missed" in (r.reason or "")
         _style_row(ws, i, len(INA_HEADERS), fill=FLAG_FILL if flagged else None)
         _set_num(ws, i, INA_NUM)
+    if recent_unpaid:
+        row = len(rows) + 3
+        ws.cell(row=row, column=1, value=RECENT_UNPAID_TITLE).font = _body_font(bold=True)
+        _write_header(ws, RECENT_UNPAID_HEADERS, row=row + 1)
+        for i, r in enumerate(recent_unpaid, row + 2):
+            vals = [
+                r["person_id"],
+                r["rider_id"],
+                r["name"],
+                r["hub"],
+                r["mob_no"],
+                r["added_on"],
+                r["added_by"],
+            ]
+            for col, v in enumerate(vals, 1):
+                ws.cell(row=i, column=col, value=v).alignment = Alignment(
+                    horizontal="left" if col in (3, 4, 7) else "center", vertical="center"
+                )
+            _style_row(ws, i, len(RECENT_UNPAID_HEADERS))
     _auto_width(ws)
 
 
@@ -567,7 +600,7 @@ def build_output(cycle_result, conn=None) -> BytesIO:
         _dues_sheet(wb, cycle_result.dues_rows)
         _arrears_sheet(wb, conn, cycle_result.cycle_start, cycle_result.cycle_end)
         _hold_sheet(wb, conn, cycle_result)
-        _inactive_sheet(wb, cycle_result.inactive_rows)
+        _inactive_sheet(wb, cycle_result.inactive_rows, getattr(cycle_result, "recent_unpaid", []))
         _audit_sheet(wb, conn, cycle_result.cycle_start, cycle_result.cycle_end)
     buf = BytesIO()
     wb.save(buf)

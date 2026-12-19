@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from payout.db import get_connection
 from payout.domain.adjustments import post_adjustment
@@ -117,6 +117,11 @@ class InactiveRider:
     hub: str | None = None
 
 
+# "Recent inactives": a rider id onboarded this many days up to a cycle's end
+# and missing from its payout is listed on the INACTIVE sheet for follow-up.
+RECENT_UNPAID_DAYS = 14
+
+
 @dataclass
 class CycleResult:
     company: str
@@ -147,8 +152,57 @@ class CycleResult:
     # Referral instalments paid this cycle:
     # {referral_id, new_person_id, new_name, installment, amount, person_id, rider_id, name}
     referral_bonuses: list = field(default_factory=list)
+    # Rider ids of this company onboarded in the RECENT_UNPAID_DAYS up to the
+    # cycle end, still switched on, and missing from this file:
+    # {rider_id, person_id, name, hub, mob_no, added_on, added_by}
+    recent_unpaid: list = field(default_factory=list)
     committed: bool = False
     totals: dict = field(default_factory=dict)
+
+
+def _recent_unpaid(conn, company, cycle_end, parsed, present_person_ids, result):
+    """New riders who did not show up: ids of this company onboarded in the
+    RECENT_UNPAID_DAYS up to the cycle end, still switched on, absent from the
+    file (and not paid in it under another id). Only ids this file could have
+    paid count — a commission or direct-pay id never appears in it."""
+    end = date.fromisoformat(_iso(cycle_end))
+    since = (end - timedelta(days=RECENT_UNPAID_DAYS - 1)).isoformat()
+    in_file = {rec.rider_id for rec in parsed.records}
+    for r in conn.execute(
+        "SELECT rm.rider_id, rm.person_id, rm.name, rm.hub, rm.mob_no, "
+        "       substr(rm.created_at, 1, 10) AS added_on, "
+        "       (SELECT COALESCE(NULLIF(u.display_name, ''), u.email) FROM users u "
+        "         WHERE LOWER(u.email) = LOWER(rm.recruited_by)) AS added_by, "
+        "       rm.recruited_by "
+        "FROM rider_master rm LEFT JOIN companies c ON c.company_name = rm.company "
+        "WHERE rm.company = ? AND rm.is_active = 1 "
+        "  AND substr(rm.created_at, 1, 10) BETWEEN ? AND ? "
+        "  AND (COALESCE(NULLIF(rm.payment_model, ''), c.payment_model, 'payout_file') "
+        "         IN ('payout_file', 'per_order', 'salary') "
+        "       OR (c.parser_type = 'zomato' "
+        "           AND COALESCE(rm.payment_model, '') NOT IN ('commission', 'direct'))) "
+        "ORDER BY rm.created_at, rm.rider_id",
+        (company, since, end.isoformat()),
+    ).fetchall():
+        if r["rider_id"] in in_file or r["person_id"] in present_person_ids:
+            continue
+        result.recent_unpaid.append(
+            {
+                "rider_id": r["rider_id"],
+                "person_id": r["person_id"],
+                "name": r["name"] or "",
+                "hub": r["hub"] or "",
+                "mob_no": r["mob_no"] or "",
+                "added_on": r["added_on"],
+                "added_by": r["added_by"] or r["recruited_by"] or "",
+            }
+        )
+    if result.recent_unpaid:
+        result.warnings.append(
+            f"{len(result.recent_unpaid)} rider(s) onboarded at {company} in the "
+            f"{RECENT_UNPAID_DAYS} days to {end.isoformat()} are not in this file — "
+            "listed at the bottom of the INACTIVE sheet"
+        )
 
 
 def _iso(d):
@@ -1398,6 +1452,9 @@ def process_cycle(
                     reason="; ".join(reasons) if reasons else "Absent",
                 )
             )
+
+        if not ad_hoc:
+            _recent_unpaid(conn, company, cycle_end, parsed, present_person_ids, result)
 
         for adj in overrides.adjustments:
             pid = adj.get("person_id")

@@ -317,6 +317,8 @@ export function PersonPage() {
       {user?.role === 'recruiter' && <MoneyRequestCard personId={person.person_id} />}
       <PersonRequests personId={person.person_id} isAdmin={isAdmin} />
 
+      <AddedBy riders={person.riders} />
+
       {splitOpen && person && (
         <SplitPersonModal
           person={person}
@@ -325,6 +327,24 @@ export function PersonPage() {
         />
       )}
     </div>
+  )
+}
+
+/** Who added each of this person's rider ids, as one line at the foot of the page. */
+function AddedBy({ riders }: { riders: PersonOut['riders'] }) {
+  if (!riders.length) return null
+  // One entry per person who added ids, listing which ids and when.
+  const byWho = new Map<string, string[]>()
+  for (const r of riders) {
+    const who = r.recruited_by_name || r.recruited_by || 'not recorded'
+    const id = `${r.company} ${r.rider_id}${r.added_on ? ` on ${r.added_on}` : ''}`
+    byWho.set(who, [...(byWho.get(who) ?? []), id])
+  }
+  const parts = [...byWho].map(([who, ids]) => `${who} (${ids.join(', ')})`)
+  return (
+    <p className="mt-8 text-xs text-slate-500">
+      Added by {parts.join(' · ')}
+    </p>
   )
 }
 

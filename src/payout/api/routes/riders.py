@@ -740,7 +740,10 @@ def active_riders(
         last = conn.execute(
             "SELECT cc.company, cc.cycle_start, cc.cycle_end, cc.processed_at "
             "FROM company_cycles cc "
-            "LEFT JOIN companies c ON c.company_name = cc.company "
+            # INNER: a company that no longer exists (Kaptan and Nykaa, folded
+            # into Blitz) keeps its old cycles, and its last one must not be
+            # counted as anybody's current payout.
+            "JOIN companies c ON c.company_name = cc.company "
             "WHERE cc.id = (SELECT _x.id FROM company_cycles _x "
             "               WHERE _x.company = cc.company "
             "               ORDER BY _x.cycle_end DESC, _x.cycle_start DESC, _x.id DESC LIMIT 1) "
@@ -760,10 +763,14 @@ def active_riders(
                 "       (SELECT a.ev_id FROM ev_assignments a "
                 "         WHERE a.person_id = t.person_id AND a.returned_date IS NULL "
                 "         ORDER BY a.assignment_id DESC LIMIT 1) AS ev_id "
-                "FROM transactions t "
+                # reporting_transactions: duplicate windows dropped and
+                # corrected cycle dates applied, so a run whose dates were
+                # repaired still finds its payouts. Matched by the cycle the
+                # payout row falls in, not by its exact dates.
+                "FROM reporting_transactions t "
                 "LEFT JOIN rider_master rm ON rm.rider_id = t.rider_id AND rm.company = t.company "
                 "LEFT JOIN person_registry pr ON pr.person_id = t.person_id "
-                "WHERE t.company = ? AND t.cycle_start = ? AND t.cycle_end = ? "
+                "WHERE t.company = ? AND t.cycle_end >= ? AND t.cycle_end <= ? "
                 "  AND t.event_type = 'PAYOUT' "
                 "GROUP BY t.rider_id, t.person_id "
                 "ORDER BY MAX(pr.display_name), t.rider_id",

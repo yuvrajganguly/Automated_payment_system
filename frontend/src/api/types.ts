@@ -157,6 +157,11 @@ export interface RiderOut {
   /** How this id is paid when it differs from the company's: per_order (Zomato "Flat"),
    *  salary, commission, direct, payout_file. Null = the company's. */
   payment_model?: string | null
+  /** users.email of whoever added this id, and their display name (rider page). */
+  recruited_by?: string | null
+  recruited_by_name?: string | null
+  /** Date this id was created. */
+  added_on?: string | null
 }
 
 export interface EvSummary {

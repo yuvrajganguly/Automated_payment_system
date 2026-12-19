@@ -37,6 +37,8 @@ _NOT_COLUMNS = {
     "last_worked_on",
     "referred_by",
     "copied_from",
+    "recruited_by_name",  # joined from users, rider page only
+    "added_on",  # rider_master.created_at's date, rider page only
 }
 
 

@@ -54,7 +54,11 @@ def get_person(person_id: int, user: dict = Depends(get_current_user)) -> Person
                 # app — whose person screen reads exactly this — showed a bank
                 # holder name it had just saved as blank. The value was never
                 # lost; it was never sent.
-                f"SELECT {RIDER_OUT_SQL} "
+                f"SELECT {RIDER_OUT_SQL}, "
+                # Who added each id, for the "Added by" line on the rider page.
+                "  (SELECT COALESCE(NULLIF(u.display_name, ''), u.email) FROM users u "
+                "    WHERE LOWER(u.email) = LOWER(rm.recruited_by)) AS recruited_by_name, "
+                "  substr(rm.created_at, 1, 10) AS added_on "
                 "FROM rider_master rm "
                 "LEFT JOIN ev_assignments ea "
                 "  ON ea.person_id = rm.person_id AND ea.returned_date IS NULL "
