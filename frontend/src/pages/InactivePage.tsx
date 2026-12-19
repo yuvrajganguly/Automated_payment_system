@@ -18,6 +18,8 @@ interface InactiveRow {
   last_paid_company: string
   days_since_paid: number | null
   added_on: string | null
+  /** First payout of their company run after they joined that did not pay them. */
+  missed_payout: string | null
   ev_id: string
   rent_charged_through: string | null
   current_balance: number
@@ -157,7 +159,10 @@ function InactiveView() {
                 <Td>{r.display_name}</Td>
                 <Td className="text-xs">{r.companies || '-'}</Td>
                 <Td className="text-xs">{r.hubs || '-'}</Td>
-                <Td className="text-xs">{r.last_paid ?? `never (added ${r.added_on ?? '?'})`}</Td>
+                <Td className="text-xs">
+                  {r.last_paid ?? `never (added ${r.added_on ?? '?'})`}
+                  {r.missed_payout && <div className="text-amber-500">missed {r.missed_payout}</div>}
+                </Td>
                 <Td className="text-xs">{r.last_paid_company || '-'}</Td>
                 <Td right>{r.days_since_paid ?? '-'}</Td>
                 <Td className="text-xs">{r.ev_id || '-'}</Td>
@@ -296,6 +301,7 @@ const INACTIVE_QUICK: Quick<InactiveRow> = {
   ev: { label: 'EV holders', test: (r) => !!r.ev_id },
   bike: { label: 'No EV', test: (r) => !r.ev_id },
   new: { label: 'New (never paid)', test: (r) => !r.last_paid },
+  missed: { label: 'Missed first payout', test: (r) => !r.last_paid && !!r.missed_payout },
   owing: { label: 'Owing money', test: (r) => r.current_balance < 0 || r.arrears_outstanding > 0 },
 }
 

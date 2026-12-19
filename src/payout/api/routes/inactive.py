@@ -95,15 +95,18 @@ def list_inactive_riders(
             """
         ).fetchall()
 
+        missed = _missed_first_payout(conn, [r["person_id"] for r in rows if not r["last_paid"]])
+
     out: list[dict] = []
     for r in rows:
         last = str(r["last_paid"])[:10] if r["last_paid"] else None
         added = str(r["added_on"])[:10] if r["added_on"] else None
+        miss = missed.get(r["person_id"]) if not last else None
         if last:
             if last >= cutoff:
                 continue
-        elif added and added >= cutoff:
-            continue  # new: has not had the chance to be paid yet
+        elif added and added >= cutoff and not miss:
+            continue  # new, and no payout of theirs has been run since
         bal, arr = _money_cols(r)
         since = (today - date.fromisoformat(last)).days if last else None
         reasons = [
@@ -111,6 +114,11 @@ def list_inactive_riders(
             if last
             else f"Never paid (added {added or 'on an unknown date'})"
         ]
+        if miss:
+            reasons.append(
+                f"Not in {miss['company']}'s payout for {miss['cycle_start']} → "
+                f"{miss['cycle_end']}, run after they joined"
+            )
         if r["ev_ids"]:
             reasons.append(f"Holds EV {r['ev_ids']}")
         if arr > 0:
@@ -127,6 +135,14 @@ def list_inactive_riders(
                 "last_paid_company": r["last_paid_company"] or "",
                 "days_since_paid": since,
                 "added_on": added,
+                # The first payout run for one of their companies, for a cycle
+                # ending at least a day after the id was added, that did not
+                # pay them. None when paid, or when no such run exists yet.
+                "missed_payout": (
+                    f"{miss['company']} {miss['cycle_start']} → {miss['cycle_end']}"
+                    if miss
+                    else None
+                ),
                 "ev_id": r["ev_ids"] or "",
                 "rent_charged_through": r["rent_charged_through"],
                 "current_balance": bal,
@@ -140,6 +156,54 @@ def list_inactive_riders(
         (x for x in out if not x["last_paid"]), key=lambda x: x["added_on"] or "", reverse=True
     )
     return paid + never
+
+
+def _missed_first_payout(conn, person_ids: list[int]) -> dict[int, dict]:
+    """For never-paid people: the earliest committed cycle of a company where
+    they hold a switched-on id that pays through us, ending at least a day
+    after that id was added. They could have been in it, and were not."""
+    if not person_ids:
+        return {}
+    marks = ",".join("?" * len(person_ids))
+    ids = conn.execute(
+        "SELECT rm.person_id, rm.company, substr(rm.created_at, 1, 10) AS added_on "
+        "FROM rider_master rm LEFT JOIN companies c ON c.company_name = rm.company "
+        f"WHERE rm.person_id IN ({marks}) AND rm.is_active = 1 "
+        "  AND COALESCE(c.is_active, 1) = 1 "
+        f"  AND ({_PAID_THROUGH_US} "
+        "       OR (c.parser_type = 'zomato' "
+        "           AND COALESCE(rm.payment_model, '') NOT IN ('commission', 'direct')))",
+        tuple(person_ids),
+    ).fetchall()
+    companies = sorted({r["company"] for r in ids})
+    if not companies:
+        return {}
+    cycles: dict[str, list[tuple[str, str]]] = {}
+    cmarks = ",".join("?" * len(companies))
+    for c in conn.execute(
+        f"SELECT company, cycle_start, cycle_end FROM company_cycles WHERE company IN ({cmarks}) "
+        "ORDER BY cycle_end, cycle_start",
+        tuple(companies),
+    ).fetchall():
+        cycles.setdefault(c["company"], []).append(
+            (str(c["cycle_start"])[:10], str(c["cycle_end"])[:10])
+        )
+    out: dict[int, dict] = {}
+    for r in ids:
+        if not r["added_on"]:
+            continue
+        due = (date.fromisoformat(str(r["added_on"])[:10]) + timedelta(days=1)).isoformat()
+        hit = next(((cs, ce) for cs, ce in cycles.get(r["company"], []) if ce >= due), None)
+        if hit is None:
+            continue
+        best = out.get(r["person_id"])
+        if best is None or hit[1] < best["cycle_end"]:
+            out[r["person_id"]] = {
+                "company": r["company"],
+                "cycle_start": hit[0],
+                "cycle_end": hit[1],
+            }
+    return out
 
 
 @router.get("/churn")

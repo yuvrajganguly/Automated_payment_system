@@ -164,3 +164,18 @@ def test_recently_onboarded_riders_missing_from_the_file_are_listed(db, client):
     cells = [c for row in wb["INACTIVE"].iter_rows(values_only=True) for c in row if c]
     assert any(str(c).startswith("Recently onboarded, NOT in this payout") for c in cells)
     assert "M-31" in cells and "M-32" not in cells
+
+
+def test_new_riders_who_missed_their_first_payout(db, client):  # noqa: F811
+    """Never paid, though their company ran a cycle ending at least a day
+    after they joined: listed (whatever the window) and marked."""
+    _cycle(db, "Myntra", 2)  # cycle ending 2 days ago
+    _rider(db, "Missed Moni", "M-40", "Myntra", added_days_ago=5)  # joined before it ended
+    _rider(db, "Same Day Sona", "M-41", "Myntra", added_days_ago=2)  # joined on the last day
+    _rider(db, "Too New Tia", "M-42", "Myntra", added_days_ago=1)  # joined after it
+    db.commit()
+    rows = client.get("/api/inactive?days=30", headers=_hdr(client)).json()
+    by = {x["display_name"]: x for x in rows}
+    assert set(by) == {"Missed Moni"}
+    assert by["Missed Moni"]["missed_payout"] == f"Myntra {_d(8)} → {_d(2)}"
+    assert "Not in Myntra's payout" in by["Missed Moni"]["reason"]
