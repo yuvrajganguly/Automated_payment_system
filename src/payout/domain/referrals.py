@@ -315,3 +315,109 @@ def pay_installments(
             ),
         )
     return paid
+
+
+_CLOSED = ("paid", "void", "closed")
+
+
+def money_summary(conn, as_of: date) -> dict:
+    """Every referral with what it has paid, what is due now and what it can
+    still pay, for the Money → Referrals page. Money in paise.
+
+    * ``paid_out`` — bonuses already credited (weeks paid × ₹250, or
+      instalments × ₹500 for a referral still on the old rule).
+    * ``due_now`` — qualifying weeks completed but not paid yet. They go out
+      with the referrer's next payout (or the next one they appear in).
+    * ``still_possible`` — what is left under the cap if the new rider keeps
+      earning; zero once a referral is paid in full, voided or closed.
+
+    ``ledger_paid`` is the sum of referral-bonus adjustments in the ledger,
+    so the two can be checked against each other.
+    """
+    names = {
+        (u["email"] or "").lower(): (u["display_name"] or u["email"])
+        for u in conn.execute("SELECT email, display_name FROM users").fetchall()
+    }
+    rows = []
+    for ref in list_referrals(conn):
+        open_ = ref["status"] not in _CLOSED
+        if _old_rule(ref):
+            n = int(ref["installments_paid"] or 0)
+            paid = n * OLD_INSTALLMENT_PAISE
+            cap = OLD_INSTALLMENTS * OLD_INSTALLMENT_PAISE
+            due = (
+                OLD_INSTALLMENT_PAISE
+                if open_ and n < OLD_INSTALLMENTS and qualification_date(conn, ref, as_of)
+                else 0
+            )
+            weeks_paid, weeks_elapsed, weeks_qualifying = n, None, None
+            rule = f"Old rule: {OLD_INSTALLMENTS} × ₹{OLD_INSTALLMENT_PAISE // 100}"
+        else:
+            weeks = week_status(conn, ref, as_of)
+            done = _weeks_paid(ref)
+            paid = len(done) * WEEK_BONUS_PAISE
+            cap = BONUS_PAISE
+            waiting = [w for w in weeks if w["qualifies"] and not w["paid"]]
+            due = min(WEEKS - len(done), len(waiting)) * WEEK_BONUS_PAISE if open_ else 0
+            weeks_paid = len(done)
+            weeks_elapsed = len(weeks)
+            weeks_qualifying = sum(1 for w in weeks if w["qualifies"])
+            rule = f"₹{WEEK_BONUS_PAISE // 100} a week, {WEEKS} weeks"
+        still = max(0, cap - paid - due) if open_ else 0
+        rows.append(
+            {
+                "id": ref["id"],
+                "new_person_id": ref["new_person_id"],
+                "new_name": ref["new_name"],
+                "referrer_person_id": ref["referrer_person_id"],
+                "referrer_name": ref["referrer_name"],
+                "company": ref["company"] or "",
+                "created_on": str(ref["created_at"] or "")[:10],
+                "created_by": names.get((ref["created_by"] or "").lower(), ref["created_by"] or ""),
+                "status": ref["status"],
+                "rule": rule,
+                "weeks_paid": weeks_paid,
+                "weeks_elapsed": weeks_elapsed,
+                "weeks_qualifying": weeks_qualifying,
+                "last_paid_cycle_end": ref["last_paid_cycle_end"],
+                "paid_out": paid,
+                "due_now": due,
+                "still_possible": still,
+            }
+        )
+    ledger = conn.execute(
+        "SELECT COALESCE(SUM(amount), 0) AS s FROM transactions "
+        "WHERE event_type='ADJUSTMENT' AND remarks LIKE 'Referral bonus%'"
+    ).fetchone()["s"]
+    by_referrer: dict[int, dict] = {}
+    for r in rows:
+        x = by_referrer.setdefault(
+            r["referrer_person_id"],
+            {
+                "referrer_person_id": r["referrer_person_id"],
+                "referrer_name": r["referrer_name"],
+                "referrals": 0,
+                "paid_out": 0,
+                "due_now": 0,
+                "still_possible": 0,
+            },
+        )
+        x["referrals"] += 1
+        for k in ("paid_out", "due_now", "still_possible"):
+            x[k] += r[k]
+    return {
+        "totals": {
+            "referrals": len(rows),
+            "open": sum(1 for r in rows if r["status"] not in _CLOSED),
+            "completed": sum(1 for r in rows if r["status"] == "paid"),
+            "void": sum(1 for r in rows if r["status"] in ("void", "closed")),
+            "paid_out": sum(r["paid_out"] for r in rows),
+            "due_now": sum(r["due_now"] for r in rows),
+            "still_possible": sum(r["still_possible"] for r in rows),
+            "ledger_paid": int(ledger or 0),
+        },
+        "referrers": sorted(
+            by_referrer.values(), key=lambda x: (-x["paid_out"] - x["due_now"], x["referrer_name"])
+        ),
+        "referrals": rows,
+    }

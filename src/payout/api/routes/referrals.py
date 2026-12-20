@@ -23,6 +23,7 @@ from payout.domain.referrals import (
     create_referral,
     get_referral,
     list_referrals,
+    money_summary,
 )
 
 router = APIRouter()
@@ -51,6 +52,15 @@ def rules(_: dict = Depends(get_current_user)) -> dict:
             "in, if they miss a week."
         ),
     }
+
+
+@router.get("/money")
+def money(_: dict = Depends(require_admin)) -> dict:
+    """Money → Referrals: every referral with paid, due now and still possible."""
+    from datetime import date
+
+    with get_connection() as conn:
+        return money_summary(conn, date.today())
 
 
 @router.get("")

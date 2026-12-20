@@ -76,6 +76,7 @@ export const WORKSPACES: Workspace[] = [
       { to: '/rent-due', label: 'Rent due' },
       { to: '/cod', label: 'COD' },
       { to: '/payments', label: 'Payments' },
+      { to: '/referrals', label: 'Referrals', adminOnly: true },
       { to: '/transactions', label: 'Transactions' },
       { to: '/requests', label: 'Requests' },
     ],

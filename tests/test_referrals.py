@@ -239,3 +239,33 @@ def test_no_bonus_when_the_new_rider_left_or_never_got_paid(db, client):
     db.commit()
     r = process_cycle("Kaptan", date(2026, 7, 27), date(2026, 8, 2), only_arjun, commit=True)
     assert r.referral_bonuses == []
+
+
+def test_money_view_paid_due_and_still_possible(db, client):
+    """Money → Referrals: what each referral has paid, what is due at the
+    referrer's next payout, and what it can still pay."""
+    rec, arjun, bikash = _setup(db, client)
+    pay = lambda a, b: _file([("A1", a), ("B1", b)])  # noqa: E731
+    wk = lambda d: (date(2026, 6, d), date(2026, 6, d + 6))  # noqa: E731
+    process_cycle("Kaptan", *wk(8), pay(1000, 4500), commit=True)  # week 2 qualifies
+    process_cycle("Kaptan", *wk(15), pay(1000, 4000), commit=True)  # pays week 2; week 3 waits
+
+    assert client.get("/api/referrals/money", headers=rec).status_code == 403  # no money view
+    boss = _hdr(client, "boss@t.test", "Creator-pass-1")
+    r = client.get("/api/referrals/money", headers=boss)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    (row,) = body["referrals"]
+    assert (row["new_name"], row["referrer_name"]) == ("Bikash Roy", "Arjun Das")
+    assert row["weeks_paid"] == 1 and row["weeks_qualifying"] == 2
+    assert (row["paid_out"], row["due_now"], row["still_possible"]) == (250.0, 250.0, 500.0)
+    t = body["totals"]
+    assert (t["referrals"], t["open"], t["paid_out"], t["due_now"]) == (1, 1, 250.0, 250.0)
+    assert t["ledger_paid"] == 250.0
+    (who,) = body["referrers"]
+    assert who["referrer_name"] == "Arjun Das" and who["referrals"] == 1
+
+    # A voided referral keeps what it paid and owes nothing more.
+    client.post(f"/api/referrals/{row['id']}/void", headers=boss)
+    row = client.get("/api/referrals/money", headers=boss).json()["referrals"][0]
+    assert (row["paid_out"], row["due_now"], row["still_possible"]) == (250.0, 0.0, 0.0)

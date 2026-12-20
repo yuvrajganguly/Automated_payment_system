@@ -40,6 +40,7 @@ const TransactionsPage = page(() => import('./pages/TransactionsPage'), 'Transac
 const InactivePage = page(() => import('./pages/InactivePage'), 'InactivePage')
 const CodPage = page(() => import('./pages/CodPage'), 'CodPage')
 const PaymentsPage = page(() => import('./pages/PaymentsPage'), 'PaymentsPage')
+const ReferralsPage = page(() => import('./pages/ReferralsPage'), 'ReferralsPage')
 const DashboardPage = page(() => import('./pages/DashboardPage'), 'DashboardPage')
 const RecruitersPage = page(() => import('./pages/RecruitersPage'), 'RecruitersPage')
 const CompanyPage = page(() => import('./pages/CompanyPage'), 'CompanyPage')
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="/inactive" element={<InactivePage />} />
             <Route path="/cod" element={<CodPage />} />
             <Route path="/payments" element={<PaymentsPage />} />
+            <Route path="/referrals" element={<ReferralsPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/recruiters" element={<RecruitersPage />} />
             <Route path="/companies" element={<CompaniesPage />} />
