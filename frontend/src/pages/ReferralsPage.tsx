@@ -58,7 +58,7 @@ const QUICK: Record<string, { label: string; test: (r: ReferralRow) => boolean }
   due: { label: 'Due now', test: (r) => r.due_now > 0 },
   open: { label: 'Open', test: (r) => r.status === 'open' || r.status === 'paying' },
   paid: { label: 'Paid in full', test: (r) => r.status === 'paid' },
-  void: { label: 'Voided / closed', test: (r) => r.status === 'void' || r.status === 'closed' },
+  void: { label: 'Cancelled / closed', test: (r) => r.status === 'void' || r.status === 'closed' },
 }
 
 /** Money → Referrals: the bonuses we have paid, what is due, what is still to come. */
@@ -69,14 +69,31 @@ export function ReferralsPage() {
   const [filters, setFilters] = useUrlRecord('f')
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [confirming, setConfirming] = useState<number | null>(null)
+  const [cancelling, setCancelling] = useState<number | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
-  useEffect(() => {
+  const load = () => {
     setBusy(true); setError(null)
-    api.get<MoneyResponse>('/referrals/money')
+    return api.get<MoneyResponse>('/referrals/money')
       .then(setData)
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false))
-  }, [])
+  }
+  useEffect(() => { void load() }, [])
+
+  async function cancelReferral(r: ReferralRow) {
+    setCancelling(r.id); setError(null); setNotice(null)
+    try {
+      await api.post(`/referrals/${r.id}/void`, {})
+      setNotice(`Cancelled the referral of ${r.new_name} by ${r.referrer_name}. Nothing more will be paid on it` +
+        (r.paid_out > 0 ? `; the ${rs(r.paid_out)} already paid stays.` : '.'))
+      setConfirming(null)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not cancel the referral')
+    } finally { setCancelling(null) }
+  }
 
   const rows = useMemo(() => data?.referrals ?? [], [data])
   const quickRows = useMemo(() => rows.filter(QUICK[quick]?.test ?? (() => true)), [rows, quick])
@@ -99,11 +116,12 @@ export function ReferralsPage() {
       </p>
 
       {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
+      {notice && <p className="text-emerald-500 text-sm mb-3">{notice}</p>}
       {busy && <Spinner />}
 
       {t && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-2">
-          <Stat label="Referrals" value={`${t.referrals}`} sub={`${t.open} open · ${t.completed} paid in full · ${t.void} voided`} />
+          <Stat label="Referrals" value={`${t.referrals}`} sub={`${t.open} open · ${t.completed} paid in full · ${t.void} cancelled`} />
           <Stat label="Paid out" value={rs(t.paid_out)} />
           <Stat label="Due now" value={rs(t.due_now)} bad={t.due_now > 0} />
           <Stat label="Still possible" value={rs(t.still_possible)} />
@@ -191,6 +209,7 @@ export function ReferralsPage() {
                   <SortableTh tag="paid_out" {...th} right>Paid out</SortableTh>
                   <SortableTh tag="due_now" {...th} right>Due now</SortableTh>
                   <SortableTh tag="still_possible" {...th} right>Still possible</SortableTh>
+                  <th className="px-3 py-2" />
                 </tr>
               </thead>
               <tbody>
@@ -200,12 +219,31 @@ export function ReferralsPage() {
                     <Td><Link to={'/persons/' + r.referrer_person_id} className="text-brand underline">{r.referrer_name}</Link></Td>
                     <Td className="text-xs">{r.company || '-'}</Td>
                     <Td className="text-xs">{r.created_on}{r.created_by && <div className="text-slate-500">{r.created_by}</div>}</Td>
-                    <Td className="text-xs">{r.status}{r.rule.startsWith('Old') && <div className="text-slate-500">old rule</div>}</Td>
+                    <Td className="text-xs">{r.status === 'void' ? 'cancelled' : r.status}{r.rule.startsWith('Old') && <div className="text-slate-500">old rule</div>}</Td>
                     <Td right>{r.weeks_qualifying ?? '-'}{r.weeks_elapsed != null && <span className="text-xs text-slate-500"> / {r.weeks_elapsed}</span>}</Td>
                     <Td right>{r.weeks_paid}</Td>
                     <Td right>{rs(r.paid_out)}</Td>
                     <Td right className={r.due_now > 0 ? 'text-amber-500 font-medium' : ''}>{rs(r.due_now)}</Td>
                     <Td right>{rs(r.still_possible)}</Td>
+                    <Td className="text-xs whitespace-nowrap">
+                      {(r.status === 'open' || r.status === 'paying') && (
+                        confirming === r.id ? (
+                          <span className="flex gap-1 items-center">
+                            <span className="text-slate-500">Cancel{r.due_now > 0 ? ` (${rs(r.due_now)} due won't be paid)` : ''}?</span>
+                            <button onClick={() => void cancelReferral(r)} disabled={cancelling === r.id}
+                                    className="px-2 py-1 rounded bg-red-600 text-white disabled:opacity-50">
+                              {cancelling === r.id ? '…' : 'Yes, cancel'}
+                            </button>
+                            <button onClick={() => setConfirming(null)} className="px-2 py-1 rounded border">No</button>
+                          </span>
+                        ) : (
+                          <button onClick={() => { setConfirming(r.id); setNotice(null) }}
+                                  className="px-2 py-1 rounded border text-red-500">
+                            Cancel
+                          </button>
+                        )
+                      )}
+                    </Td>
                   </tr>
                 ))}
               </tbody>
