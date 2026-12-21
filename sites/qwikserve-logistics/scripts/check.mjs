@@ -29,7 +29,7 @@ for(const [route,html] of htmls){
  }
  for(const m of html.matchAll(/aria-controls="([^"]+)"/g))assert.ok(html.includes('id="'+m[1]+'"'),route+" broken tab connection");
 }
-const css=await readFile(resolve(root,"styles.css"),"utf8");
+const css=await readFile(resolve(root,"site.css"),"utf8");
 assert.ok(css.includes("prefers-reduced-motion"));
 assert.ok(css.includes(":focus-visible"));
 console.log("Verified "+routes.length+" pages, "+links+" local links/assets, headings, unique IDs, tab targets and motion/focus fallbacks.");

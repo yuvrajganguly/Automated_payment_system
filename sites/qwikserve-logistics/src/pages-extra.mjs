@@ -3,7 +3,7 @@ import {esc,icon,eyebrow,button,callButton,link,sectionTitle,cta,image,steps,cov
 import {scene,roundDown,slideshow} from "./editorial.mjs";
 import {form} from "./forms.mjs";
 import {existsSync} from "node:fs";
-const sectorImage=name=>{const f="sector-"+name.toLowerCase().replace(/[^a-z]+/g,"-").replace(/^-|-$/g,"")+".webp";return existsSync(new URL("./assets/"+f,import.meta.url))?'<img class="sector-card-photo" src="/assets/'+f+'" width="1200" height="675" loading="lazy" alt="Stock photo for '+esc(name.toLowerCase())+'">':"";};
+const sectorImage=name=>{const f="sector-"+name.toLowerCase().replace(/[^a-z]+/g,"-").replace(/^-|-$/g,"")+".webp";return existsSync(new URL("./assets/"+f,import.meta.url))?'<img class="sector-card-photo" src="/assets/'+f+'" srcset="/assets/'+f.replace('.webp','-small.webp')+' 640w, /assets/'+f+' 1280w" sizes="(max-width:700px) 90vw, 380px" width="1200" height="675" loading="lazy" alt="Stock photo for '+esc(name.toLowerCase())+'">':"";};
 const platformLogoFiles={"Spencer’s (Jiffy)":"spencers","Myntra":"myntra","DealShare":"dealshare","Zomato":"zomato","Shadowfax":"shadowfax","Delhivery":"delhivery","Blue Dart":"blue-dart","Nykaa":"nykaa"};
 const platformLogo=p=>platformLogoFiles[p]?'<img class="platform-logo" src="/assets/logo-'+platformLogoFiles[p]+'.webp" alt="'+esc(p)+'" loading="lazy">':'<span class="platform-name">'+esc(p)+'</span>';
 const contactCard=(label,title,body,url,ic)=>'<a class="contact-card" href="'+url+'"><span class="contact-icon">'+icon(ic)+'</span><span class="small-label">'+label+'</span><h2>'+title+'</h2><p>'+body+'</p><span class="contact-arrow">'+icon("arrow")+'</span></a>';

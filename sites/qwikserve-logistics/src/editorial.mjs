@@ -23,7 +23,7 @@ export const scenes = {
 export function scene(key, caption, priority=false) {
   const asset = scenes[key];
   return `<figure class="scene-frame" data-reveal>
-    <img src="/assets/${asset.src}" srcset="/assets/${asset.src.replace('.webp','-small.webp')} 700w, /assets/${asset.src} ${asset.width}w" sizes="(max-width:700px) 94vw, 48vw" alt="${esc(asset.alt)}" width="${asset.width}" height="${asset.height}" ${priority?'fetchpriority="high"':'loading="lazy"'}>
+    <img src="/assets/${asset.src}" srcset="/assets/${asset.src.replace('.webp','-small.webp')} 640w, /assets/${asset.src} 1280w" sizes="(max-width:700px) 94vw, 48vw" alt="${esc(asset.alt)}" width="${asset.width}" height="${asset.height}" ${priority?'fetchpriority="high"':'loading="lazy"'}>
     <figcaption><strong>${esc(caption)}</strong><span>Stock photo</span></figcaption>
   </figure>`;
 }
@@ -174,7 +174,7 @@ function fieldPhoto(id, i) {
   const use = own ? file : fallbacks[i % fallbacks.length];
   const small = use.replace(".webp", "-small.webp");
   const hasSmall = fileExists(new URL("./assets/" + small, import.meta.url));
-  return { src:"/assets/" + use, srcset: hasSmall ? `/assets/${small} 700w, /assets/${use} 1600w` : "", alt: fieldPhotos[id][0], place: fieldPhotos[id][1] };
+  return { src:"/assets/" + use, srcset: hasSmall ? `/assets/${small} 640w, /assets/${use} 1280w` : "", alt: fieldPhotos[id][0], place: fieldPhotos[id][1] };
 }
 // [pexels id, short title, one factual line]
 export const journeys = {
@@ -212,7 +212,7 @@ export const journeys = {
 export function slidePhotos(name, lazy=false) {
   const slides = journeys[name];
   return `<div class="field-frame">${slides.map(([id,title],i)=>{const p=fieldPhoto(id,i);return `<div class="field-slide${i?"":" is-active"}" role="group" aria-roledescription="slide" aria-label="${i+1} of ${slides.length}: ${esc(title)}" ${i?'aria-hidden="true"':""}>
-      <img src="${p.src}" ${p.srcset?`srcset="${p.srcset}" sizes="(max-width:700px) 94vw, 52vw"`:""} width="1600" height="1067" alt="${esc(p.alt)}" loading="lazy" decoding="async">
+      <img ${i?"data-":""}src="${p.src}" ${p.srcset?`${i?"data-":""}srcset="${p.srcset}" sizes="(max-width:700px) 94vw, 52vw"`:""} width="1600" height="1067" alt="${esc(p.alt)}" loading="lazy" decoding="async">
       <span class="field-tag">${esc(p.place)} · Stock photo</span></div>`;}).join("")}</div>`;
 }
 export function slideshow(name, label, priority=false) {
@@ -220,7 +220,7 @@ export function slideshow(name, label, priority=false) {
   const pics = slides.map(([id],i)=>fieldPhoto(id,i));
   return `<figure class="field-show" data-slideshow aria-roledescription="carousel" aria-label="${esc(label)}" data-reveal>
     <div class="field-frame">${slides.map(([id,title],i)=>{const p=pics[i];return `<div class="field-slide${i?"":" is-active"}" role="group" aria-roledescription="slide" aria-label="${i+1} of ${slides.length}: ${esc(title)}" ${i?'aria-hidden="true"':""}>
-      <img src="${p.src}" ${p.srcset?`srcset="${p.srcset}" sizes="(max-width:700px) 94vw, 48vw"`:""} width="1600" height="1067" alt="${esc(p.alt)}" ${i===0&&priority?'fetchpriority="high"':'loading="lazy"'} decoding="async">
+      <img ${i?"data-":""}src="${p.src}" ${p.srcset?`${i?"data-":""}srcset="${p.srcset}" sizes="(max-width:700px) 94vw, 48vw"`:""} width="1600" height="1067" alt="${esc(p.alt)}" ${i===0&&priority?'fetchpriority="high"':'loading="lazy"'} decoding="async">
       <span class="field-tag">${esc(p.place)} · Stock photo</span></div>`;}).join("")}</div>
     <figcaption class="field-caption">
       <div class="field-tabs" role="group" aria-label="Choose a photo">${slides.map(([,title],i)=>`<button type="button" aria-pressed="${!i}" data-show-go="${i}"><span>${String(i+1).padStart(2,"0")}</span>${esc(title)}<i aria-hidden="true"></i></button>`).join("")}</div>

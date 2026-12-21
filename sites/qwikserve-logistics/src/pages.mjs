@@ -43,7 +43,9 @@ import { joiningGuide, riderStories, shortFilm } from "./journey.mjs";
 function sectorPhoto(s) {
   const file = "sector-" + s.name.toLowerCase().replace(/[^a-z]+/g, "-").replace(/^-|-$/g, "") + ".webp";
   if (!existsSync(new URL("./assets/" + file, import.meta.url))) return "";
-  return `<figure class="sector-photo"><img src="/assets/${file}" width="1200" height="675" loading="lazy" alt="Stock photo for ${s.name.toLowerCase()}"><figcaption>Stock photo</figcaption></figure>`;
+  const small = file.replace(".webp","-small.webp");
+  const set = existsSync(new URL("./assets/" + small, import.meta.url)) ? ` srcset="/assets/${small} 640w, /assets/${file} 1280w" sizes="(max-width:700px) 90vw, 560px"` : "";
+  return `<figure class="sector-photo"><img src="/assets/${file}"${set} width="1200" height="675" loading="lazy" alt="Stock photo for ${s.name.toLowerCase()}"><figcaption>Stock photo</figcaption></figure>`;
 }
 
 function industries() {

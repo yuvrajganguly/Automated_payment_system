@@ -108,6 +108,10 @@ window.addEventListener("scroll",paintHeader,{passive:true});paintHeader();
 
 
 
+// The background films start downloading only after the page itself has
+// finished loading (plus a short pause), so they never slow the first paint.
+let pageReady = document.readyState === "complete" && performance.now() > 2500;
+if (!pageReady) window.addEventListener("load", () => setTimeout(() => { pageReady = true; }, 1500), {once:true});
 document.querySelectorAll("video[data-loop-src]").forEach(clip => {
   const frame = clip.closest(".short-film");
   const control = frame.querySelector(".pause-film");
@@ -132,6 +136,7 @@ document.querySelectorAll("video[data-loop-src]").forEach(clip => {
       updateControl();
       return;
     }
+    if (!pageReady) { setTimeout(updatePlayback, 400); return; }
     if (!clip.hasAttribute("src")) clip.src = clip.dataset.loopSrc;
     clip.play().catch(error => {
       if (error.name === "NotAllowedError") choice = "pause";
@@ -173,13 +178,15 @@ document.querySelectorAll("[data-slideshow]").forEach(show => {
   const DURATION = 6500;
   let index = 0, timer = 0, visible = false, held = false, chosen = false;
   show.style.setProperty("--show-duration", DURATION + "ms");
+  // Slides after the first carry data-src until they are about to be shown.
+  function hydrate(n) { const img = slides[n % slides.length].querySelector("img"); if (img.dataset.src) { if (img.dataset.srcset) img.srcset = img.dataset.srcset; img.src = img.dataset.src; delete img.dataset.src; } }
   function go(next, user = false) {
     index = (next + slides.length) % slides.length;
     if (user) chosen = true;
     slides.forEach((s, i) => { s.classList.toggle("is-active", i === index); s.setAttribute("aria-hidden", String(i !== index)); });
     lines.forEach((l, i) => { l.classList.toggle("is-active", i === index); l.setAttribute("aria-hidden", String(i !== index)); });
     tabs.forEach((t, i) => { t.setAttribute("aria-pressed", String(i === index)); });
-    [index, index + 1].forEach(n => { const img = slides[n % slides.length].querySelector("img"); if (img.loading === "lazy") img.loading = "eager"; });
+    hydrate(index); if (visible) hydrate(index + 1);
     schedule();
   }
   function schedule() {
@@ -197,6 +204,6 @@ document.querySelectorAll("[data-slideshow]").forEach(show => {
   show.addEventListener("touchstart", e => { touch = e.touches[0]; }, {passive:true});
   show.addEventListener("touchend", e => { if (!touch) return; const dx = e.changedTouches[0].clientX - touch.clientX; if (Math.abs(dx) > 45) go(index + (dx < 0 ? 1 : -1), true); touch = null; }, {passive:true});
   document.addEventListener("visibilitychange", schedule);
-  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; schedule(); }, {threshold:.2}).observe(show);
+  new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; if (visible) hydrate(index + 1); schedule(); }, {threshold:.2}).observe(show);
   go(0);
 });
