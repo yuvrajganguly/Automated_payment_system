@@ -218,6 +218,25 @@ def test_document_upload_list_download_delete(db, client, tmp_path):
     assert list((tmp_path / "docs").rglob("*.pdf")) == []
 
 
+def test_admins_upload_kyc_from_the_web_and_plain_users_cannot(db, client):
+    """The web rider page uploads Aadhaar, PAN and bank proof as an admin (the
+    recruiter app as a recruiter); a read-only user cannot."""
+    pid = make_person(db, "Web Kyc Rider")
+    db.commit()
+    adm = _login(client, _ADMIN)
+    for kind, name, ctype in (
+        ("aadhaar", "aadhaar.jpg", "image/jpeg"),
+        ("pan", "pan.pdf", "application/pdf"),
+        ("bank_proof", "passbook.png", "image/png"),
+    ):
+        r = _upload(client, adm, pid, name=name, ctype=ctype, doc_type=kind)
+        assert r.status_code == 201, r.text
+        assert r.json()["uploaded_by"] == _ADMIN[0]
+    kinds = {d["doc_type"] for d in client.get(f"/api/persons/{pid}/documents", headers=adm).json()}
+    assert kinds == {"aadhaar", "pan", "bank_proof"}
+    assert _upload(client, _login(client, _USER), pid).status_code == 403
+
+
 def test_document_rejects_bad_type_and_unknown_kind(db, client):
     pid = make_person(db, "Doc Rider")
     db.commit()

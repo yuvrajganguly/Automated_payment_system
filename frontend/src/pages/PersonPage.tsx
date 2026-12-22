@@ -207,7 +207,11 @@ export function PersonPage() {
         </div>
       )}
 
-      <PersonDocuments personId={person.person_id} />
+      <PersonDocuments
+        personId={person.person_id}
+        canUpload={isAdmin || user?.role === 'recruiter'}
+        canDelete={isAdmin}
+      />
 
       {seesMoney && <PersonCod personId={person.person_id} canPay={isAdmin} />}
 
@@ -793,13 +797,58 @@ const DOC_LABEL: Record<string, string> = {
 
 /** Aadhaar, PAN, passbook and the rest, as links — newest of each kind first,
  *  older uploads of the same kind under it. Opens in a new tab. */
-function PersonDocuments({ personId }: { personId: number }) {
+const UPLOAD_KINDS = ['aadhaar', 'pan', 'bank_proof', 'driving_licence', 'agreement', 'other']
+const MAX_DOC_MB = 15
+
+function PersonDocuments({ personId, canUpload, canDelete }:
+  { personId: number; canUpload: boolean; canDelete: boolean }) {
   const [docs, setDocs] = useState<DocRow[] | null>(null)
+  const [kind, setKind] = useState('aadhaar')
+  const [file, setFile] = useState<File | null>(null)
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
+  const [confirmDel, setConfirmDel] = useState<number | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
   const load = () => {
     api.get<DocRow[]>(`/persons/${personId}/documents`).then(setDocs).catch(() => setDocs([]))
   }
   useEffect(load, [personId])
   useLiveReload(load, ['document', 'person'])
+
+  async function upload(e: FormEvent) {
+    e.preventDefault()
+    if (!file) return
+    if (file.size > MAX_DOC_MB * 1024 * 1024) {
+      setMsg({ tone: 'err', text: `That file is over ${MAX_DOC_MB} MB.` })
+      return
+    }
+    setBusy(true); setMsg(null)
+    const form = new FormData()
+    form.set('file', file)
+    form.set('doc_type', kind)
+    if (notes.trim()) form.set('notes', notes.trim())
+    try {
+      await api.postForm(`/persons/${personId}/documents`, form)
+      setMsg({ tone: 'ok', text: `${DOC_LABEL[kind] ?? kind} uploaded.` })
+      setFile(null); setNotes('')
+      if (fileInput.current) fileInput.current.value = ''
+      load()
+    } catch (err) {
+      setMsg({ tone: 'err', text: err instanceof Error ? err.message : 'Upload failed' })
+    } finally { setBusy(false) }
+  }
+
+  async function remove(id: number) {
+    setBusy(true); setMsg(null)
+    try {
+      await api.delete(`/documents/${id}`)
+      setConfirmDel(null)
+      load()
+    } catch (err) {
+      setMsg({ tone: 'err', text: err instanceof Error ? err.message : 'Delete failed' })
+    } finally { setBusy(false) }
+  }
   const shown = (docs ?? []).filter((d) => d.doc_type !== 'photo')
   const order = ['aadhaar', 'pan', 'bank_proof', 'driving_licence', 'agreement', 'other']
   const kinds = [...new Set(shown.map((d) => d.doc_type))].sort((a, b) => order.indexOf(a) - order.indexOf(b))
@@ -820,9 +869,46 @@ function PersonDocuments({ personId }: { personId: number }) {
               <span className="text-xs text-slate-500">
                 {d.uploaded_at?.slice(0, 16) ?? ''}{d.uploaded_by ? ` · ${d.uploaded_by}` : ''}
               </span>
+              {canDelete && (confirmDel === d.id ? (
+                <span className="text-xs flex gap-1 items-center">
+                  Delete this file?
+                  <button type="button" onClick={() => void remove(d.id)} disabled={busy}
+                          className="px-2 py-0.5 rounded bg-red-600 text-white disabled:opacity-50">Yes</button>
+                  <button type="button" onClick={() => setConfirmDel(null)} className="px-2 py-0.5 rounded border">No</button>
+                </span>
+              ) : (
+                <button type="button" onClick={() => setConfirmDel(d.id)} className="text-xs text-red-500 underline">
+                  Delete
+                </button>
+              ))}
             </li>
           )))}
         </ul>
+      )}
+      {canUpload && (
+        <form onSubmit={upload} className="px-3 py-3 border-t border-edge-soft/40 flex flex-wrap gap-2 items-end">
+          <label className="block text-xs">
+            <span className="block text-slate-500">Document</span>
+            <select value={kind} onChange={(e) => setKind(e.target.value)} className="border rounded px-2 py-1.5 text-sm">
+              {UPLOAD_KINDS.map((k) => <option key={k} value={k}>{DOC_LABEL[k] ?? k}</option>)}
+            </select>
+          </label>
+          <label className="block text-xs">
+            <span className="block text-slate-500">Photo or PDF (up to {MAX_DOC_MB} MB)</span>
+            <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
+                   onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
+          </label>
+          <label className="block text-xs flex-1 min-w-[160px]">
+            <span className="block text-slate-500">Note (optional)</span>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. back side"
+                   className="w-full border rounded px-2 py-1.5 text-sm" />
+          </label>
+          <button type="submit" disabled={busy || !file}
+                  className="bg-brand hover:bg-brand-700 text-white px-3 py-1.5 rounded text-sm disabled:opacity-50">
+            {busy ? 'Uploading…' : 'Upload'}
+          </button>
+          {msg && <span className={'text-xs ' + (msg.tone === 'ok' ? 'text-emerald-500' : 'text-red-400')}>{msg.text}</span>}
+        </form>
       )}
     </Section>
   )
