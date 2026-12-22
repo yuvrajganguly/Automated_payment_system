@@ -108,10 +108,15 @@ window.addEventListener("scroll",paintHeader,{passive:true});paintHeader();
 
 
 
-// The background films start downloading only after the page itself has
-// finished loading (plus a short pause), so they never slow the first paint.
-let pageReady = document.readyState === "complete" && performance.now() > 2500;
-if (!pageReady) window.addEventListener("load", () => setTimeout(() => { pageReady = true; }, 1500), {once:true});
+// The background films start downloading as soon as the page is ready.
+// Wide screens on a good connection get the sharper 1280px film; phones and
+// slow or data-saving connections get the lighter 960px one. The poster is
+// the film's first frame, so the film fades in over it without a jump.
+const filmSource = clip => {
+  const c = navigator.connection;
+  const slow = c?.saveData || /(^|-)2g|3g/.test(c?.effectiveType || "");
+  return window.matchMedia("(min-width: 900px)").matches && !slow && clip.dataset.loopHd ? clip.dataset.loopHd : clip.dataset.loopSrc;
+};
 document.querySelectorAll("video[data-loop-src]").forEach(clip => {
   const frame = clip.closest(".short-film");
   const control = frame.querySelector(".pause-film");
@@ -136,8 +141,7 @@ document.querySelectorAll("video[data-loop-src]").forEach(clip => {
       updateControl();
       return;
     }
-    if (!pageReady) { setTimeout(updatePlayback, 400); return; }
-    if (!clip.hasAttribute("src")) clip.src = clip.dataset.loopSrc;
+    if (!clip.hasAttribute("src")) { clip.preload = "auto"; clip.src = filmSource(clip); }
     clip.play().catch(error => {
       if (error.name === "NotAllowedError") choice = "pause";
       updateControl();
@@ -148,8 +152,10 @@ document.querySelectorAll("video[data-loop-src]").forEach(clip => {
     choice = clip.paused ? "play" : "pause";
     updatePlayback();
   });
+  // Reveal only once a real frame has been painted, so there is no flash.
   clip.addEventListener("playing", () => {
-    frame.classList.add("has-video");
+    const show = () => frame.classList.add("has-video");
+    if (clip.requestVideoFrameCallback) clip.requestVideoFrameCallback(show); else setTimeout(show, 120);
     updateControl();
   });
   clip.addEventListener("pause", updateControl);

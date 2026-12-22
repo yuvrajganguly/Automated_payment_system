@@ -12,8 +12,8 @@ export const company = {
 export const media = {
   // Replace an illustration with approved operations media, preserving its slot.
   // video must be a verified MP4 or WebM URL. A poster and captions are required.
-  operations: {illustration:"/assets/hub-operations.svg",loop:"/assets/home-field-film.mp4?v=22",video:null,poster:"/assets/home-field-poster.webp?v=21",description:"A helmeted courier sets off with a red bag. A packer seals a parcel and a warehouse worker scans stock.",captions:null,transcript:""},
-  riders: {loop:"/assets/rider-field-film.mp4?v=18",poster:"/assets/rider-field-poster.webp?v=18",description:"A helmeted courier adjusts his goggles, checks a phone at the handlebars and rides down a city street.",illustration:"/assets/rider-journey.svg?v=12",photo:null,photoAlt:"",alt:"Illustration of a delivery rider on a red scooter"},
+  operations: {illustration:"/assets/hub-operations.svg",loop:"/assets/home-field-film.mp4?v=23",video:null,poster:"/assets/home-field-poster.webp?v=21",description:"A helmeted courier sets off with a red bag. A packer seals a parcel and a warehouse worker scans stock.",captions:null,transcript:""},
+  riders: {loop:"/assets/rider-field-film.mp4?v=19",poster:"/assets/rider-field-poster.webp?v=18",description:"A helmeted courier adjusts his goggles, checks a phone at the handlebars and rides down a city street.",illustration:"/assets/rider-journey.svg?v=12",photo:null,photoAlt:"",alt:"Illustration of a delivery rider on a red scooter"},
   recruitment: {illustration:"/assets/recruitment-desk.svg",photo:null,photoAlt:"",alt:"Illustration of a recruitment clipboard and rider records"},
 };
 export const nav = [

@@ -15,7 +15,7 @@ export function shortFilm(slot) {
   return `<section class="field-hero" aria-labelledby="film-headline">
     <figure class="short-film">
       <img class="film-cover" src="${esc(film.poster)}" srcset="${esc(film.poster.replace(/\.webp(\?.*)?$/, "-small.webp"))} 640w, ${esc(film.poster)} 1280w" sizes="100vw" width="1280" height="720" fetchpriority="high" alt="${esc(film.description)}">
-      <video data-loop-src="${esc(film.loop)}" poster="${esc(film.poster)}" muted loop playsinline preload="none" aria-hidden="true"></video>
+      <video data-loop-src="${esc(film.loop)}" data-loop-hd="${esc(film.loop.replace(/\.mp4/, "-hd.mp4"))}" poster="${esc(film.poster)}" muted loop playsinline preload="none" aria-hidden="true"></video>
       <figcaption><span class="film-caption">Illustrative footage</span>${watch}
         <button class="pause-film" type="button" hidden aria-label="Pause film"><span class="playback-glyph" aria-hidden="true"></span></button>
       </figcaption>

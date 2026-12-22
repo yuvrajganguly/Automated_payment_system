@@ -10,7 +10,7 @@
 }
 .short-film {position:absolute; inset:0; margin:0; overflow:hidden;}
 .short-film .film-cover,.short-film video {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:52% center;display:block;}
-.short-film video {opacity:0;transition:opacity .32s ease-out;pointer-events:none;}
+.short-film video {opacity:0;transition:opacity .9s cubic-bezier(.22,.61,.36,1);pointer-events:none;}
 .short-film.has-video video {opacity:1;}
 .short-film::after {
   content:""; position:absolute; inset:0; pointer-events:none;
