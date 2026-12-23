@@ -105,6 +105,7 @@ PAY_HEADERS = [
     "Orders",
     "Rent Charged",
     "Gross Payout",
+    "Total Additions",
     "Previous Dues",
     "Dues Cleared",
     "Total Deductions",
@@ -120,8 +121,8 @@ PAY_HEADERS = [
 ]
 # Numeric (right-align + thousands separator) columns. Orders=7 stays integer-ish
 # but we leave it in the numeric set so it formats consistently.
-PAY_NUM = [8, 9, 10, 11, 12, 13, 14, 15, 20]  # money only (Orders=7 excluded)
-PAY_SUM = [7, 8, 9, 10, 11, 12, 13, 14, 15]
+PAY_NUM = [8, 9, 10, 11, 12, 13, 14, 15, 16, 21]  # money only (Orders=7 excluded)
+PAY_SUM = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
 
 def _pay_sheet(wb, rows):
@@ -132,7 +133,12 @@ def _pay_sheet(wb, rows):
         # (arrears outstanding coming into the cycle = new_arrears + what
         # was recovered this cycle).
         prev_arrears = (r.new_arrears or 0.0) + (r.arrears_recovered or 0.0)
-        prev_dues = round(prev_arrears - r.prev_balance, 2)
+        # Total Additions = credit the rider had coming into this payout: a
+        # referral bonus credited now, a positive manual adjustment, a refund,
+        # credit left from an earlier cycle. It is added to the gross, so
+        # Gross + Additions - Deductions = Net Release on every row.
+        additions = round(max(0.0, r.prev_balance), 2)
+        prev_dues = round(prev_arrears + max(0.0, -r.prev_balance), 2)
         # Carry Forward = Total Dues after this cycle (EV arrears net of
         # any credit balance); positive = still owed, negative = net credit.
         carry = round((r.new_arrears or 0.0) - r.new_balance, 2)
@@ -140,7 +146,9 @@ def _pay_sheet(wb, rows):
         # dues this cycle. The engine surfaces this in dues_cleared so the row
         # breakdown is rent + arrears_recovered + dues_cleared = total deduction.
         dues_cleared = round(getattr(r, "dues_cleared", 0.0) or 0.0, 2)
-        deductions = round(r.payout - r.released, 2)
+        # Rent, arrears and dues taken from this payout (never negative: a
+        # credit is shown under Total Additions, not as a negative deduction).
+        deductions = round(r.payout + additions - r.released, 2)
         orders_val = getattr(r, "orders", None)
         fill = HOLD_FILL if r.is_hold else PAY_FILL
         vals = [
@@ -153,6 +161,7 @@ def _pay_sheet(wb, rows):
             orders_val if orders_val is not None else "",
             r.rent,
             r.payout,
+            additions,
             prev_dues,
             dues_cleared,
             deductions,
@@ -168,9 +177,9 @@ def _pay_sheet(wb, rows):
         ]
         for col, v in enumerate(vals, 1):
             cell = ws.cell(row=i, column=col, value=v)
-            # Left-align Name (3), Remarks (16), Account/IFSC (17/18), Notes (21).
+            # Left-align Name (3), Remarks (17), Account/IFSC (18/19), Notes (22).
             cell.alignment = Alignment(
-                horizontal="left" if col in (3, 16, 17, 18, 21) else "center",
+                horizontal="left" if col in (3, 17, 18, 19, 22) else "center",
                 vertical="center",
             )
         _style_row(ws, i, len(PAY_HEADERS), fill=fill)

@@ -141,6 +141,53 @@ def _phone(value) -> str | None:
     return text if len(text) == 10 and text.isdigit() else None
 
 
+# Parser types whose files list a rider once per hub (Jiffy: one row per
+# store worked). Their repeated ids are combined; anywhere else a repeated id
+# is a mistake in the file and is refused, since it would be paid twice.
+COMBINE_REPEATED_IDS = {"spencers"}
+
+
+def _combine_repeated(records: list[RiderRecord], repeated: set[str]) -> list[RiderRecord]:
+    """One row per rider id: payout, COD and orders added up. Hubs are listed
+    the way Jiffy writes a multi-store rider on one row ("Marlin, Tolly DS"
+    with codes "e005, s111"), the store that paid most first, so the hub-code
+    map still pairs each code with its name. Name and phone come from the
+    first row that has them."""
+    out: list[RiderRecord] = []
+    groups: dict[str, list[RiderRecord]] = {}
+    for rec in records:
+        if rec.rider_id in repeated:
+            if rec.rider_id not in groups:
+                groups[rec.rider_id] = []
+                out.append(rec)  # placeholder keeps the file's order
+            groups[rec.rider_id].append(rec)
+        else:
+            out.append(rec)
+    merged: dict[str, RiderRecord] = {}
+    for rid, rows in groups.items():
+        ranked = sorted(rows, key=lambda r: -(r.payout or 0))
+        orders = [r.orders for r in rows if r.orders is not None]
+        stores: dict[str, str | None] = {}  # hub name -> its code, best-paid first
+        for r in ranked:
+            if r.hub and r.hub not in stores:
+                stores[r.hub] = r.hub_code
+        # Codes only when every store has one, so names and codes stay paired.
+        codes_ok = bool(stores) and all(stores.values())
+        bad = next((r.payout_invalid for r in rows if r.payout_invalid is not None), None)
+        merged[rid] = RiderRecord(
+            rider_id=rid,
+            payout=sum(r.payout or 0 for r in rows),
+            cod_pending=sum(r.cod_pending or 0 for r in rows),
+            orders=sum(orders) if orders else None,
+            name=next((r.name for r in rows if r.name), None),
+            hub=", ".join(stores) or None,
+            hub_code=", ".join(c for c in stores.values() if c) if codes_ok else None,
+            mob_no=next((r.mob_no for r in rows if r.mob_no), None),
+            payout_invalid=bad,
+        )
+    return [merged.get(r.rider_id, r) if r.rider_id in repeated else r for r in out]
+
+
 def parse_with_config(file_bytes: bytes, config: sqlite3.Row) -> ParseResult:
     """Parse a payout file using a company's config row."""
     company = config["company_name"]
@@ -264,6 +311,17 @@ def parse_with_config(file_bytes: bytes, config: sqlite3.Row) -> ParseResult:
         )
 
     dupes = sorted(rid for rid, n in seen.items() if n > 1)
+    if dupes and config["parser_type"] in COMBINE_REPEATED_IDS:
+        # Jiffy sends one row per hub, so a rider who worked two stores comes
+        # in twice under the same id. Those rows are one rider's pay for the
+        # week: add them up into a single row.
+        records = _combine_repeated(records, set(dupes))
+        warnings.append(
+            f"{company}: {len(dupes)} rider id(s) came in more than once (different hubs) "
+            f"and were combined into one row each: {', '.join(dupes[:10])}"
+            + (" …" if len(dupes) > 10 else "")
+        )
+        dupes = []
     if dupes:
         # A payout sheet is one row per rider. A repeated id (a subtotal band, a
         # pasted-twice block) would otherwise be PAID TWICE.

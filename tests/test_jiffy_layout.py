@@ -382,3 +382,43 @@ def test_hub_codes_learnt_from_earlier_files_resolve_cod_hubs(db):
         ["8888888888", "Nobody Knows", "D375"],
         ["9999999999", "Stranger", "South City"],
     ]
+
+
+def test_a_rider_listed_under_two_hubs_is_combined_into_one_row(db):
+    """Jiffy writes a rider once per store worked. Those rows are one rider's
+    week: payout, orders and COD add up, both stores are kept (best-paid
+    first, codes paired), and the rider is paid once."""
+    data = _new_layout(
+        [
+            [6295515978, "Pradip Ray", "FULL_TIME", "Tamal", "h069", "NTS", 100, 1, 1, 3000],
+            [8355007139, "Rajbir", "FULL_TIME", "Gorakhpur", "s055", "Padri bazaar", 50, 1, 1, 900],
+            [6295515978, "Pradip Ray", "FULL_TIME", "Tamal", "e005", "Marlin", 200, 1, 1, 5000],
+        ],
+        [[3008272746, "H069", 6295515978, "Pradip Ray", 349, "Pending", "COD"]],
+    )
+    res = parse_file("Jiffy", data)
+    by_id = {r.rider_id: r for r in res.records}
+    assert [r.rider_id for r in res.records] == ["6295515978", "8355007139"]
+    p = by_id["6295515978"]
+    assert (p.payout, p.orders) == (8000 * 100, 300)
+    assert (p.hub, p.hub_code) == ("Marlin, NTS", "e005, h069")
+    assert any("combined into one row" in w for w in res.warnings)
+
+    pid = make_person(db, "Pradip Ray")
+    make_rider(db, pid, "6295515978", "Jiffy", "Pradip Ray")
+    db.commit()
+    r = process_cycle("Jiffy", date(2026, 8, 10), date(2026, 8, 16), data, commit=True)
+    paid = db.execute(
+        "SELECT COUNT(*), SUM(amount) FROM transactions WHERE person_id=? AND event_type='PAYOUT'",
+        (pid,),
+    ).fetchone()
+    assert (paid[0], paid[1]) == (1, 8000 * 100)
+    assert [x.rider_id for x in r.pay_rows + r.dues_rows].count("6295515978") == 1
+
+
+def test_other_companies_still_refuse_a_repeated_id():
+    """Only Jiffy's layout repeats a rider per hub; anywhere else a repeated
+    id is a mistake in the file that would pay twice."""
+    from payout.parsers.generic import COMBINE_REPEATED_IDS
+
+    assert {"spencers"} == COMBINE_REPEATED_IDS

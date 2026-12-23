@@ -613,7 +613,7 @@ function PayTable({ rows }: { rows: RiderResultRow[] }) {
       <thead className="bg-slate-100 text-left">
         <tr>
           <Th>Person</Th><Th>Rider</Th><Th>Name</Th><Th>Hub</Th><Th>Vehicle</Th><Th>EV</Th>
-          <Th right>Rent</Th><Th right>Gross</Th><Th right>Prev Dues</Th><Th right>Deductions</Th>
+          <Th right>Rent</Th><Th right>Gross</Th><Th right>Additions</Th><Th right>Prev Dues</Th><Th right>Deductions</Th>
           <Th right>Released</Th><Th right>Carry Fwd</Th><Th right>COD Hold</Th><Th>Remarks</Th>
         </tr>
       </thead>
@@ -621,7 +621,10 @@ function PayTable({ rows }: { rows: RiderResultRow[] }) {
         {rows.map((r) => {
           const prevDues = Math.max(0, -r.prev_balance)
           const carry = Math.max(0, -r.new_balance)
-          const deductions = r.payout - r.released
+          // Credit coming in (referral bonus, positive adjustment, earlier
+          // credit) is an addition, so deductions never go negative.
+          const additions = Math.max(0, r.prev_balance)
+          const deductions = r.payout + additions - r.released
           return (
             <tr key={r.rider_id + ':' + r.company} className={'border-t ' + (r.is_hold ? 'bg-amber-500/15' : '')}>
               <Td>{r.person_id}</Td><Td>{r.rider_id}</Td><Td>{r.name}</Td>
@@ -629,6 +632,7 @@ function PayTable({ rows }: { rows: RiderResultRow[] }) {
               <Td>{r.ev_id ?? '-'}</Td>
               <Td right>{fmt(r.rent)}</Td>
               <Td right>{fmt(r.payout)}</Td>
+              <Td right className={additions > 0 ? 'text-emerald-500' : ''}>{fmt(additions)}</Td>
               <Td right>{fmt(prevDues)}</Td>
               <Td right>{fmt(deductions)}</Td>
               <Td right className="font-semibold">{fmt(r.released)}</Td>
